@@ -1,0 +1,617 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdtemp, mkdir, readdir, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { chromium, expect } from "@playwright/test";
+import mysql from "mysql2/promise";
+
+if (existsSync(".env")) process.loadEnvFile(".env");
+const url = new URL(
+  process.env.DATABASE_URL || "mysql://root@127.0.0.1:3306/sumping",
+);
+const source = process.env.LEGACY_DATABASE || "3278_sabuta";
+url.pathname = "/";
+const sql = await mysql.createConnection(url.href);
+const tag = "sumping_qa_" + randomBytes(6).toString("hex"),
+  app = tag + "_app",
+  legacy = tag + "_legacy";
+const created = [],
+  folder = await mkdtemp(path.join(os.tmpdir(), "sumping-flow-"));
+let server,
+  browser,
+  logs = "";
+const quote = (name) => sql.escapeId(name);
+async function query(statement, args = []) {
+  return (await sql.execute(statement, args))[0];
+}
+async function unusedPort() {
+  const listener = createServer();
+  await new Promise((r) => listener.listen(0, "127.0.0.1", r));
+  const port = listener.address().port;
+  await new Promise((r) => listener.close(r));
+  return port;
+}
+async function screenshot(page, filename) {
+  if (!process.env.SUMPING_QA_SCREENSHOTS) return;
+  await mkdir(process.env.SUMPING_QA_SCREENSHOTS, { recursive: true });
+  await page.screenshot({
+    path: path.join(process.env.SUMPING_QA_SCREENSHOTS, filename + ".png"),
+    fullPage: true,
+  });
+}
+try {
+  for (const name of [app, legacy]) {
+    await sql.query(
+      "CREATE DATABASE " +
+        quote(name) +
+        " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+    );
+    created.push(name);
+  }
+  for (const table of ["tamu", "mitra", "kunjungan_mitra"]) {
+    await sql.query(
+      "CREATE TABLE " +
+        quote(legacy) +
+        "." +
+        quote(table) +
+        " LIKE " +
+        quote(source) +
+        "." +
+        quote(table),
+    );
+  }
+  await query(
+    "INSERT INTO " +
+      quote(legacy) +
+      ".mitra(nik,nama,alamat,nohp,email) VALUES (?,?,?,?,?)",
+    [
+      "0000000000000001",
+      "Mitra Simulasi",
+      "Alamat simulasi",
+      "080000000002",
+      "mitra@example.invalid",
+    ],
+  );
+  const isolated = new URL(url);
+  isolated.pathname = "/" + app;
+  const env = {
+    ...process.env,
+    DATABASE_URL: isolated.href,
+    LEGACY_DATABASE: legacy,
+    GUEST_PHOTO_DIR: path.join(folder, "guest"),
+    PARTNER_PHOTO_DIR: path.join(folder, "partner"),
+    COMPLAINT_PHOTO_DIR: path.join(folder, "complaint"),
+    BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
+  };
+  execFileSync(process.execPath, ["--import", "tsx", "scripts/setup.ts"], {
+    env,
+    stdio: "pipe",
+  });
+  await query(
+    "INSERT INTO " +
+      quote(app) +
+      ".queue_day(day,last_number) VALUES ('2001-01-01',87)",
+  );
+  await query(
+    "INSERT INTO " +
+      quote(app) +
+      ".ticket(request_key,day,number,service_id,service_name,kind,name,purpose,created_at) VALUES (?, '2001-01-01',87,1,'Arsip','guest','Data simulasi','Arsip','2001-01-01 08:00:00')",
+    [randomUUID()],
+  );
+  const port = await unusedPort(),
+    origin = "http://127.0.0.1:" + port;
+  server = spawn(
+    process.execPath,
+    [
+      "node_modules/next/dist/bin/next",
+      "start",
+      "-p",
+      String(port),
+      "-H",
+      "127.0.0.1",
+    ],
+    { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  for (const stream of [server.stdout, server.stderr])
+    stream.on("data", (d) => {
+      logs = (logs + d).slice(-6000);
+    });
+  let ready = false;
+  for (let i = 0; i < 90; i++) {
+    try {
+      const response = await fetch(origin + "/api/services");
+      if (response.ok) {
+        ready = true;
+        break;
+      }
+    } catch {}
+    if (server.exitCode !== null) break;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  assert.ok(ready, "Server uji gagal dimulai");
+  assert.equal((await fetch(origin + "/api/admin/queue")).status, 401);
+  browser = await chromium.launch({
+    channel: "msedge",
+    headless: true,
+    args: [
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+      "--autoplay-policy=no-user-gesture-required",
+    ],
+  });
+  const opts = {
+    baseURL: origin,
+    colorScheme: "dark",
+    viewport: { width: 1440, height: 960 },
+    permissions: ["camera"],
+  };
+  const [ctx1, ctx2, adminCtx, monitorCtx] = await Promise.all(
+    [1, 2, 3, 4].map(() => browser.newContext(opts)),
+  );
+  const [guest, partner, admin, monitor] = await Promise.all(
+    [ctx1, ctx2, adminCtx, monitorCtx].map((ctx) => ctx.newPage()),
+  );
+  const errors = [];
+  for (const page of [guest, partner, admin, monitor])
+    page.on("pageerror", (e) => {
+      errors.push(e.message);
+      console.error("Kesalahan halaman:", e.message);
+    });
+  for (const ctx of [ctx1, ctx2])
+    await ctx.addInitScript(() => {
+      window.print = () => {
+        window.qaPrinted = (window.qaPrinted || 0) + 1;
+      };
+    });
+  await monitor.route("https://www.youtube.com/iframe_api", (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: `
+    window.qaVolume = 63; window.YT = { Player: class {
+      constructor(el, options){window.qaVideo=options.videoId;setTimeout(()=>options.events.onReady({target:this}),0)}
+      mute(){} unMute(){} playVideo(){} destroy(){} getVolume(){return window.qaVolume}
+      setVolume(n){window.qaVolume=n;(window.qaVolumes ||= []).push(n)}
+    }}; window.onYouTubeIframeAPIReady();`,
+    }),
+  );
+  await Promise.all([
+    guest.goto("/"),
+    partner.goto("/loket"),
+    admin.goto("/admin"),
+    monitor.goto("/monitor"),
+  ]);
+  await expect(
+    guest.getByRole("heading", { name: /Wilujeng Sumping/ }),
+  ).toBeVisible();
+  const background = (page, selector) =>
+    page
+      .locator(selector)
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+  const themeButton = (page) =>
+    page.getByRole("button", { name: "Ganti tema terang atau gelap" });
+  assert.equal(await background(guest, ".mission-band"), "rgb(255, 255, 255)");
+  await guest.evaluate(() => document.fonts.load("500 16px Inter"));
+  assert.equal(
+    await guest.evaluate(() =>
+      Array.from(document.fonts).some(
+        (f) => f.family === "Inter" && f.status === "loaded",
+      ),
+    ),
+    true,
+  );
+  await screenshot(guest, "beranda");
+  await guest.evaluate(() =>
+    window.scrollTo({ top: 850, behavior: "instant" }),
+  );
+  assert.equal(
+    Math.round((await guest.locator("header:visible").boundingBox()).y),
+    0,
+  );
+  await guest.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await expect(guest.locator("a[href$='#page=29']")).toBeAttached();
+  await guest
+    .getByRole("button", { name: "Ganti tema terang atau gelap" })
+    .click();
+  await guest.reload();
+  assert.equal(
+    await guest.locator("html").evaluate((e) => e.classList.contains("dark")),
+    true,
+  );
+  assert.notEqual(
+    await background(guest, ".mission-band"),
+    "rgb(255, 255, 255)",
+  );
+  await screenshot(guest, "beranda-gelap");
+  await guest
+    .getByRole("button", { name: "Ganti tema terang atau gelap" })
+    .click();
+  await guest.setViewportSize({ width: 390, height: 844 });
+  await screenshot(guest, "beranda-mobile");
+  assert.equal(
+    await guest.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+    true,
+  );
+  await guest.setViewportSize(opts.viewport);
+  await guest.getByRole("link", { name: "Mulai kunjungan" }).click();
+  await expect(
+    admin.getByRole("heading", { name: "Masuk admin" }),
+  ).toBeVisible();
+  await admin.getByLabel("Nama pengguna").fill("admin");
+  await admin.getByLabel("Kata sandi", { exact: true }).fill("admin");
+  const authResponse = admin.waitForResponse((r) =>
+    r.url().includes("/sign-in/email"),
+  );
+  await admin.getByRole("button", { name: "Masuk", exact: true }).click();
+  const authResult = await authResponse;
+  assert.equal(
+    authResult.status(),
+    200,
+    "Login gagal: " +
+      (authResult.status() === 200 ? "" : await authResult.text()),
+  );
+  await expect(
+    admin.getByRole("heading", { name: "Panggil antrean", exact: true }),
+  ).toBeVisible();
+  await expect(
+    admin.getByRole("button", { name: /Mulai layani|Selesaikan/ }),
+  ).toHaveCount(0);
+  const lightPanel = await background(admin, ".control-panel");
+  await themeButton(admin).click();
+  assert.notEqual(await background(admin, ".control-panel"), lightPanel);
+  await themeButton(admin).click();
+  await expect(
+    monitor.getByRole("heading", { name: "Menunggu panggilan" }),
+  ).toBeVisible();
+  await expect(monitor.locator(".call-number")).toHaveCount(0);
+  await expect(
+    monitor.getByText("Mencerdaskan Bangsa dengan Data", { exact: true }),
+  ).toHaveCount(0);
+  const lightCard = await background(monitor, ".call-card");
+  assert.equal(lightCard, "rgb(255, 255, 255)");
+  await themeButton(monitor).click();
+  const darkCard = await background(monitor, ".call-card");
+  assert.notEqual(darkCard, lightCard);
+  await themeButton(monitor).click();
+  await monitor.getByRole("button", { name: "Layar penuh" }).click();
+  await expect(monitor.locator(".tv-mode")).toBeVisible();
+  assert.equal(await background(monitor, ".call-card"), lightCard);
+  assert.equal(await background(monitor, ".tv-mode"), "rgb(255, 255, 255)");
+  await expect(monitor.locator(".site-header:visible")).toHaveCount(0);
+  const box = await monitor.locator(".video-frame").boundingBox();
+  assert.ok(Math.abs(box.width / box.height - 16 / 9) < 0.02);
+  await screenshot(monitor, "monitor-penuh");
+  await monitor.evaluate(() => document.exitFullscreen());
+  await monitor.waitForFunction(() => window.qaVideo === "q9BYxUJ-4z4");
+  await query(
+    "INSERT INTO " +
+      quote(app) +
+      ".ticket(request_key,day,number,service_id,service_name,kind,name,purpose,status,created_at,called_at,serving_at,call_order) VALUES (?, '2001-01-01',88,1,'Arsip','guest','Tamu simulasi','Arsip','serving','2001-01-01 09:00:00','2001-01-01 09:05:00','2001-01-01 09:05:00',1)",
+    [randomUUID()],
+  );
+  await expect(monitor.locator(".call-number")).toHaveText("A088");
+  await expect(monitor.locator(".call-heading")).toHaveText(
+    "Panggilan terakhir",
+  );
+  assert.equal(await monitor.evaluate(() => window.qaVolumes?.length ?? 0), 0);
+  await guest.getByRole("button", { name: /Buku Tamu/ }).click();
+  await guest.getByLabel("Nama lengkap").fill("Tamu Simulasi");
+  await guest.getByLabel("Nomor handphone").fill("080000000001");
+  await guest.getByLabel("Alamat", { exact: true }).fill("Alamat simulasi");
+  await guest
+    .getByLabel("Pekerjaan", { exact: true })
+    .selectOption("Pelajar/Mahasiswa");
+  await guest.getByLabel("Instansi", { exact: true }).selectOption("Swasta");
+  await guest
+    .getByLabel("Keperluan", { exact: true })
+    .selectOption("Konsultasi Statistik");
+  await guest.getByRole("button", { name: "Simpan dan cetak nomor" }).click();
+  await expect(guest.locator("main [role=alert]")).toContainText("foto");
+  await partner.getByRole("button", { name: /Buku Mitra/ }).click();
+  await partner.getByLabel("NIK sesuai SOBAT BPS").fill("0000000000000001");
+  await partner.getByRole("button", { name: "Periksa NIK" }).click();
+  await expect(partner.getByText("Mitra terdaftar")).toBeVisible();
+  await partner
+    .getByLabel("Keperluan", { exact: true })
+    .selectOption("Input/Entri Data");
+  await Promise.all(
+    [guest, partner].map(async (page) => {
+      await page.getByRole("button", { name: "Buka kamera" }).click();
+      await page.waitForFunction(
+        () => document.querySelector("video")?.videoWidth > 0,
+      );
+      await page
+        .getByRole("button", { name: "Ambil foto", exact: true })
+        .click();
+      await expect(page.getByText("Foto siap digunakan")).toBeVisible();
+    }),
+  );
+  await screenshot(guest, "loket-formulir");
+  const bodySent = guest.waitForRequest(
+    (r) => r.url().endsWith("/api/visits") && r.method() === "POST",
+  );
+  const responses = [guest, partner].map((p) =>
+    p.waitForResponse(
+      (r) => r.url().endsWith("/api/visits") && r.request().method() === "POST",
+    ),
+  );
+  await Promise.all(
+    [guest, partner].map((p) =>
+      p.getByRole("button", { name: "Simpan dan cetak nomor" }).click(),
+    ),
+  );
+  const receipts = await Promise.all(
+    responses.map(async (p) => {
+      const r = await p,
+        data = await r.json();
+      assert.equal(r.status(), 200, JSON.stringify(data));
+      return data;
+    }),
+  );
+  assert.deepEqual(receipts.map((r) => r.number).sort(), [1, 2]);
+  assert.equal(receipts[0].day, receipts[1].day);
+  for (const p of [guest, partner]) {
+    await p.waitForFunction(() => window.qaPrinted === 1);
+    await expect(p.locator(".paper-ticket")).toBeVisible();
+  }
+  await guest.emulateMedia({ media: "print" });
+  await expect(guest.locator(".site-header:visible")).toHaveCount(0);
+  await expect(
+    guest.getByRole("heading", { name: "Nomor antrean Anda" }),
+  ).toBeVisible();
+  await guest.emulateMedia({ media: "screen" });
+  const payload = (await bodySent).postDataJSON();
+  const retry = await ctx1.request.post("/api/visits", { data: payload });
+  assert.equal((await retry.json()).number, receipts[0].number);
+  assert.equal(
+    (await query("SELECT COUNT(*) n FROM " + quote(legacy) + ".tamu"))[0].n,
+    1,
+  );
+  assert.equal(
+    (
+      await query(
+        "SELECT COUNT(*) n FROM " + quote(legacy) + ".kunjungan_mitra",
+      )
+    )[0].n,
+    1,
+  );
+  for (const sub of ["guest", "partner"])
+    assert.equal((await readdir(path.join(folder, sub))).length, 1);
+  await Promise.all(
+    [guest, partner].map((p) =>
+      p.evaluate(() => window.dispatchEvent(new Event("afterprint"))),
+    ),
+  );
+  await expect(
+    guest.getByRole("heading", { name: "Pilih layanan kunjungan" }),
+  ).toBeVisible();
+  const historyApi = await (
+    await ctx1.request.get("/api/history?kind=guest")
+  ).json();
+  assert.deepEqual(
+    Object.keys(historyApi.rows[0]).sort(),
+    [
+      "id",
+      "name",
+      "time",
+      "purpose",
+      "institution",
+      "occupation",
+      "photo",
+    ].sort(),
+  );
+  const pic = await ctx1.request.get(
+    "/api/history/photo?kind=guest&id=" + historyApi.rows[0].id,
+  );
+  assert.equal(pic.status(), 200);
+  assert.match(pic.headers()["content-type"], /webp/);
+  await expect(guest.getByRole("button", { name: /Buku Tamu/ })).toBeVisible();
+  for (let i = 0; i < 9; i++)
+    await query(
+      "INSERT INTO " +
+        quote(legacy) +
+        ".tamu(tanggal,nama,alamat,no_hp,email,pekerjaan,keperluan,instansi,gambar) VALUES ('2001-01-01','Tamu arsip','','','','Pelajar','Baca','Kampus','')",
+    );
+  await guest.getByRole("button", { name: /Buku Tamu/ }).click();
+  await expect(
+    guest.getByRole("heading", { name: "Riwayat kunjungan tamu" }),
+  ).toBeVisible();
+  await expect(guest.locator(".legacy-history tbody tr")).toHaveCount(8);
+  await guest.getByRole("button", { name: "Halaman berikutnya" }).click();
+  await expect(guest.locator(".legacy-history tbody tr")).toHaveCount(2);
+  await guest.getByRole("button", { name: "Pilih layanan lain" }).click();
+  await partner.getByRole("button", { name: /Buku Mitra/ }).click();
+  await expect(partner.locator(".legacy-history tbody")).toContainText(
+    "Mitra Simulasi",
+  );
+  await admin.getByRole("button", { name: /Panggil berikutnya.*A001/ }).click();
+  await expect(monitor.locator(".call-number")).toHaveText("A001");
+  const queueNow = async () =>
+    (await adminCtx.request.get("/api/admin/queue")).json();
+  const first = await queueNow();
+  assert.equal(first.current.status, "serving");
+  const staleCall = {
+    action: "next",
+    day: first.day,
+    ticketId: first.waiting[0].id,
+    currentId: null,
+  };
+  assert.equal(
+    (
+      await adminCtx.request.post("/api/admin/queue", { data: staleCall })
+    ).status(),
+    409,
+  );
+  assert.equal((await queueNow()).current.id, first.current.id);
+  const getTimes = async () =>
+    (
+      await query(
+        "SELECT serving_at started, first_called_at firstCall FROM " +
+          quote(app) +
+          ".ticket WHERE id=?",
+        [first.current.id],
+      )
+    )[0];
+  const firstTimes = await getTimes();
+  await monitor.waitForFunction(() => window.qaVolume === 8);
+  await monitor.waitForFunction(
+    () => window.qaVolume === 63 && window.qaVolumes.includes(8),
+    {},
+    { timeout: 25000 },
+  );
+  await screenshot(admin, "panggilan");
+  await screenshot(monitor, "monitor");
+  const before = await monitor.evaluate(() => window.qaVolumes.length);
+  await admin.getByRole("button", { name: "Panggil ulang" }).click();
+  await monitor.waitForFunction(
+    (n) => window.qaVolumes.length > n && window.qaVolume === 8,
+    before,
+  );
+  assert.deepEqual(await getTimes(), firstTimes);
+  await admin.getByRole("button", { name: "Lewati", exact: true }).click();
+  await expect(monitor.locator(".call-heading")).toHaveText(
+    "Panggilan terakhir",
+  );
+  await expect(monitor.locator(".call-number")).toHaveText("A001");
+  assert.equal((await queueNow()).current, null);
+  await admin
+    .getByRole("link", { name: "Panggil antrean", exact: true })
+    .click();
+  await admin.getByRole("button", { name: /Panggil berikutnya.*A002/ }).click();
+  await expect(monitor.locator(".call-number")).toHaveText("A002");
+  await query(
+    "UPDATE " +
+      quote(app) +
+      ".ticket SET serving_at=DATE_SUB(serving_at,INTERVAL 120 SECOND) WHERE day=? AND number=2",
+    [first.day],
+  );
+  await admin.getByRole("button", { name: "Panggil kembali" }).click();
+  await expect(monitor.locator(".call-number")).toHaveText("A001");
+  const restored = await queueNow();
+  assert.equal(restored.counts.done, 1);
+  assert.equal(restored.current.id, first.current.id);
+  assert.equal(restored.current.status, "serving");
+  const complaint = await ctx1.request.post("/api/visits", {
+    data: {
+      ...payload,
+      requestKey: randomUUID(),
+      kind: "complaint",
+      serviceId: 3,
+      purpose: "Pelayanan",
+      detail: "Pengaduan simulasi untuk uji alur.",
+    },
+  });
+  assert.equal((await complaint.json()).number, 3);
+  await admin.getByRole("button", { name: /Panggil berikutnya.*A003/ }).click();
+  await expect(monitor.locator(".call-number")).toHaveText("A003");
+  const advanced = await queueNow();
+  assert.equal(advanced.counts.done, 2);
+  assert.equal(advanced.current.status, "serving");
+  await expect(
+    admin.getByRole("button", { name: /Panggil berikutnya/ }),
+  ).toBeDisabled();
+  assert.equal((await readdir(path.join(folder, "complaint"))).length, 1);
+  await admin
+    .getByRole("link", { name: "Rekap kunjungan", exact: true })
+    .click();
+  await expect(
+    admin.getByRole("heading", { name: "Rekap kunjungan", exact: true }),
+  ).toBeVisible();
+  await expect(admin.locator("tbody:visible tr")).toHaveCount(3);
+  for (const period of ["week", "month", "quarter", "semester", "all", "day"]) {
+    const [response] = await Promise.all([
+      admin.waitForResponse((r) =>
+        r.url().includes("/api/admin/report?period=" + period + "&"),
+      ),
+      admin.getByRole("combobox", { name: /Periode/ }).selectOption(period),
+    ]);
+    assert.equal(response.status(), 200);
+    await expect(admin.locator("tbody:visible tr")).toHaveCount(
+      period === "all" ? 5 : 3,
+    );
+  }
+  await expect(
+    admin.getByText("Rerata durasi layanan", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    admin.getByRole("heading", { name: "Jam sibuk pelayanan" }),
+  ).toBeVisible();
+  const metrics = await (
+    await adminCtx.request.get("/api/admin/report?period=day")
+  ).json();
+  assert.equal(typeof metrics.serve, "number");
+  assert.ok(
+    metrics.serve >= 60,
+    "Rerata dua pelayanan harus memasukkan dua menit yang terukur",
+  );
+  assert.equal(typeof metrics.wait, "number");
+  await expect(monitor.locator(".previous-calls")).toContainText("A001");
+  await screenshot(admin, "rekap");
+  const csv = await adminCtx.request.get("/api/admin/export?period=all");
+  assert.equal(csv.status(), 200);
+  assert.match(await csv.text(), /Berakhir/);
+  const print = await adminCtx.newPage();
+  await print.goto("/admin/cetak?period=all");
+  await expect(print.locator("tbody tr")).toHaveCount(5);
+  const pdf = await print.pdf({ preferCSSPageSize: true });
+  assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+  await print.close();
+  await admin.getByText("Pelayanan", { exact: true }).click();
+  await expect(
+    admin.getByText("Pengaduan simulasi untuk uji alur."),
+  ).toBeVisible();
+  await admin.getByRole("link", { name: "Menu layanan", exact: true }).click();
+  await admin.getByRole("button", { name: "Edit Buku Tamu" }).click();
+  await admin.getByLabel("Nama layanan").fill("Buku Kunjungan");
+  await admin.getByRole("button", { name: "Simpan layanan" }).click();
+  await expect(
+    admin.getByRole("heading", { name: /Buku Kunjungan/ }),
+  ).toBeVisible();
+  await admin.getByRole("button", { name: "Tambah layanan" }).click();
+  await admin.getByLabel("Nama layanan").fill("Layanan Simulasi");
+  await admin
+    .getByLabel("Deskripsi", { exact: true })
+    .fill("Pendaftaran simulasi.");
+  await admin.getByLabel(/Pilihan keperluan/).fill("Keperluan simulasi");
+  await admin.getByRole("button", { name: "Simpan layanan" }).click();
+  await guest.reload();
+  await expect(
+    guest.getByRole("button", { name: /Layanan Simulasi/ }),
+  ).toBeVisible();
+  await admin.getByRole("button", { name: "Edit Layanan Simulasi" }).click();
+  await admin.getByLabel("Tampilkan di loket").uncheck();
+  await admin.getByRole("button", { name: "Simpan layanan" }).click();
+  await expect(admin.getByText("Nonaktif", { exact: true })).toBeVisible();
+  await guest.reload();
+  await expect(
+    guest.getByRole("button", { name: /Layanan Simulasi/ }),
+  ).toHaveCount(0);
+  await admin.getByRole("button", { name: "Keluar dari akun" }).click();
+  await expect(
+    admin.getByRole("heading", { name: "Masuk admin" }),
+  ).toBeVisible();
+  assert.equal((await adminCtx.request.get("/api/admin/queue")).status(), 401);
+  assert.deepEqual(errors, []);
+  console.log(
+    "Lulus: akses publik/admin, dua loket serentak, kamera, cetak, idempotensi, Sabuta/Sakumit, pengaduan, panggilan dan volume, enam periode, ekspor, konfigurasi layanan dan logout.",
+  );
+} catch (error) {
+  console.error(logs);
+  throw error;
+} finally {
+  await browser?.close();
+  if (server && server.exitCode === null) {
+    const closed = new Promise((r) => server.once("close", r));
+    server.kill();
+    await closed;
+  }
+  for (const name of created.reverse())
+    await sql.query("DROP DATABASE " + quote(name));
+  await sql.end();
+  await rm(folder, { recursive: true, force: true });
+}

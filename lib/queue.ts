@@ -1,0 +1,377 @@
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  lte,
+  sql,
+} from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
+import { db } from "./db";
+import { complaints, days, services, tickets } from "./schema";
+import { guests, partners, partnerVisits } from "./legacy";
+import { actionInput, today, wibNow, type Receipt, type Visit } from "./domain";
+import { HttpError } from "./http";
+import type { z } from "zod";
+
+const receiptFields = {
+  number: tickets.number,
+  day: tickets.day,
+  createdAt: tickets.createdAt,
+  serviceName: tickets.serviceName,
+};
+const queueFields = {
+  ...receiptFields,
+  id: tickets.id,
+  status: tickets.status,
+  name: tickets.name,
+  purpose: tickets.purpose,
+  calledAt: tickets.calledAt,
+};
+const lookupReceipt = (key: string) =>
+  db
+    .select(receiptFields)
+    .from(tickets)
+    .where(eq(tickets.requestKey, key))
+    .limit(1);
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function lockDay(tx: Transaction, day: string) {
+  await tx.insert(days).values({ day }).onDuplicateKeyUpdate({ set: { day } });
+  const [row] = await tx
+    .select()
+    .from(days)
+    .where(eq(days.day, day))
+    .for("update");
+  return row;
+}
+export async function identifyPartner(nik: string) {
+  const [p] = await db
+    .select()
+    .from(partners)
+    .where(eq(partners.nik, nik))
+    .limit(1);
+  if (!p)
+    throw new HttpError(
+      404,
+      "NIK belum terdaftar sebagai mitra. Periksa NIK atau hubungi petugas.",
+    );
+  const mask = (s: string) =>
+    s
+      ? s
+          .trim()
+          .split(/\s+/)
+          .map((word) => word.slice(0, 1) + "••")
+          .join(" ")
+      : "—";
+  return {
+    name: mask(p.name),
+    address: mask(p.address),
+    phone: p.phone ? "•••• " + p.phone.slice(-4) : "—",
+    email: p.email
+      ? p.email.slice(0, 1) + "•••@" + (p.email.split("@")[1] || "•••")
+      : "—",
+  };
+}
+async function savePhoto(visit: Visit) {
+  const base = "C:/xampp/htdocs/aplikasi-antrian-berbasis-web-master/";
+  const root = {
+    guest: process.env.GUEST_PHOTO_DIR || base + "sabuta/upload",
+    partner: process.env.PARTNER_PHOTO_DIR || base + "sakumit/upload",
+    complaint: process.env.COMPLAINT_PHOTO_DIR || ".data/pengaduan",
+  }[visit.kind];
+  let bytes: Buffer;
+  try {
+    const input = Buffer.from(
+      visit.photo.slice(visit.photo.indexOf(",") + 1),
+      "base64",
+    );
+    bytes = await sharp(input, { limitInputPixels: 8000000 })
+      .rotate()
+      .resize({ width: 720, withoutEnlargement: true })
+      .jpeg({ quality: 84 })
+      .toBuffer();
+  } catch {
+    throw new HttpError(
+      422,
+      "Foto tidak dapat dibaca. Ambil ulang foto kunjungan.",
+    );
+  }
+  await mkdir(root, { recursive: true });
+  const filename = randomUUID() + ".jpg";
+  const file = path.join(root, filename);
+  await writeFile(file, bytes, { flag: "wx" });
+  return { filename, file };
+}
+export async function issueTicket(visit: Visit): Promise<Receipt> {
+  const prior = await lookupReceipt(visit.requestKey);
+  if (prior[0]) return prior[0];
+  const photo = await savePhoto(visit);
+  let used = false;
+  try {
+    const result = await db.transaction(async (tx) => {
+      const now = new Date();
+      const stamp = wibNow(now);
+      const day = stamp.slice(0, 10);
+      const counter = await lockDay(tx, day);
+      const [existing] = await tx
+        .select(receiptFields)
+        .from(tickets)
+        .where(eq(tickets.requestKey, visit.requestKey))
+        .for("update");
+      if (existing) return existing;
+      const [service] = await tx
+        .select()
+        .from(services)
+        .where(eq(services.id, visit.serviceId))
+        .for("update");
+      if (!service?.active || service.kind !== visit.kind)
+        throw new HttpError(
+          409,
+          "Layanan berubah. Kembali dan pilih layanan yang tersedia.",
+        );
+      if (!visit.otherPurpose && !service.purposes.includes(visit.purpose))
+        throw new HttpError(
+          409,
+          "Pilihan keperluan berubah. Silakan pilih kembali.",
+        );
+      let name: string;
+      let visitId: number;
+      if (visit.kind === "partner") {
+        const [p] = await tx
+          .select({ id: partners.id, name: partners.name })
+          .from(partners)
+          .where(eq(partners.nik, visit.nik))
+          .limit(1);
+        if (!p) throw new HttpError(422, "NIK belum terdaftar sebagai mitra.");
+        name = p.name;
+        const [record] = await tx.insert(partnerVisits).values({
+          partnerId: p.id,
+          date: now,
+          purpose: visit.purpose,
+          photo: photo.filename,
+        });
+        visitId = record.insertId;
+      } else if (visit.kind === "guest") {
+        name = visit.name;
+        const [record] = await tx.insert(guests).values({
+          name,
+          date: now,
+          address: visit.address,
+          phone: visit.phone,
+          email: visit.email,
+          occupation: visit.occupation,
+          institution: visit.institution,
+          purpose: visit.purpose,
+          photo: photo.filename,
+        });
+        visitId = record.insertId;
+      } else {
+        name = visit.name;
+        const [record] = await tx.insert(complaints).values({
+          phone: visit.phone,
+          email: visit.email,
+          detail: visit.detail,
+          photo: photo.filename,
+        });
+        visitId = record.insertId;
+      }
+      const receipt = {
+        number: counter.lastNumber + 1,
+        day,
+        createdAt: stamp,
+        serviceName: service.name,
+      };
+      await tx
+        .update(days)
+        .set({ lastNumber: receipt.number })
+        .where(eq(days.day, day));
+      await tx.insert(tickets).values({
+        ...receipt,
+        serviceId: service.id,
+        kind: visit.kind,
+        requestKey: visit.requestKey,
+        visitId,
+        name,
+        purpose: visit.purpose,
+      });
+      used = true;
+      return receipt;
+    });
+    if (!used) await unlink(photo.file);
+    return result;
+  } catch (error) {
+    // A disconnected client can retry after the database committed.
+    if (used) {
+      const [committed] = await lookupReceipt(visit.requestKey);
+      if (committed) return committed;
+    }
+    await unlink(photo.file).catch(() => {});
+    throw error;
+  }
+}
+function recentCalls(day: string, limit: number) {
+  return db
+    .select({
+      day: tickets.day,
+      number: tickets.number,
+      serviceName: tickets.serviceName,
+      calledAt: tickets.calledAt,
+      status: tickets.status,
+      order: tickets.callOrder,
+    })
+    .from(tickets)
+    .where(and(lte(tickets.day, day), isNotNull(tickets.calledAt)))
+    .orderBy(
+      desc(tickets.day),
+      desc(tickets.callOrder),
+      desc(tickets.calledAt),
+      desc(inArray(tickets.status, ["called", "serving"])),
+      desc(tickets.id),
+    )
+    .limit(limit);
+}
+export async function monitorState() {
+  const day = today();
+  const [lastCalled, ...older] = await recentCalls(day, 4);
+  const active =
+    lastCalled?.day === day &&
+    (lastCalled.status === "serving" || lastCalled.status === "called");
+  return {
+    day,
+    version: lastCalled?.order ?? 0,
+    lastCalled: lastCalled ?? null,
+    current: active ? lastCalled : null,
+    previous: older.filter((call) => call.day === day),
+  };
+}
+export async function queueState() {
+  const day = today(),
+    onDay = eq(tickets.day, day);
+  const [counts, current, waiting, skipped, lastCalled] = await Promise.all([
+    db
+      .select({ status: tickets.status, n: count() })
+      .from(tickets)
+      .where(onDay)
+      .groupBy(tickets.status),
+    db
+      .select(queueFields)
+      .from(tickets)
+      .where(and(onDay, inArray(tickets.status, ["called", "serving"])))
+      .limit(1),
+    db
+      .select(queueFields)
+      .from(tickets)
+      .where(and(onDay, eq(tickets.status, "waiting")))
+      .orderBy(asc(tickets.number))
+      .limit(100),
+    db
+      .select(queueFields)
+      .from(tickets)
+      .where(and(onDay, eq(tickets.status, "skipped")))
+      .orderBy(desc(tickets.calledAt))
+      .limit(100),
+    recentCalls(day, 1),
+  ]);
+  return {
+    day,
+    counts: Object.fromEntries(counts.map((c) => [c.status, c.n])) as Record<
+      string,
+      number
+    >,
+    current: current[0] ?? null,
+    lastCalled: lastCalled[0] ?? null,
+    waiting,
+    skipped,
+  };
+}
+export type QueueState = Awaited<ReturnType<typeof queueState>>;
+export type MonitorState = Awaited<ReturnType<typeof monitorState>>;
+
+async function closeService(
+  tx: Transaction,
+  active: typeof tickets.$inferSelect,
+  status: "done" | "skipped",
+  stamp: string,
+) {
+  await tx
+    .update(tickets)
+    .set({
+      status,
+      closedAt: stamp,
+      servingAt: null,
+      serviceSeconds: active.servingAt
+        ? sql`COALESCE(${tickets.serviceSeconds},0) + GREATEST(0,TIMESTAMPDIFF(SECOND,${active.servingAt},${stamp}))`
+        : active.serviceSeconds,
+    })
+    .where(eq(tickets.id, active.id));
+}
+
+export async function changeQueue(input: z.output<typeof actionInput>) {
+  return db.transaction(async (tx) => {
+    const day = today(),
+      onDay = eq(tickets.day, day);
+    if (input.day !== day)
+      throw new HttpError(409, "Hari pelayanan berganti. Muat ulang antrean.");
+    const counter = await lockDay(tx, day);
+    const stamp = wibNow();
+    if (!stamp.startsWith(day))
+      throw new HttpError(409, "Hari pelayanan berganti. Muat ulang antrean.");
+    const [active] = await tx
+      .select()
+      .from(tickets)
+      .where(and(onDay, inArray(tickets.status, ["called", "serving"])))
+      .for("update");
+    const conflict = () =>
+      new HttpError(
+        409,
+        "Status antrean sudah berubah. Periksa antrean terkini.",
+      );
+    const { action, ticketId } = input;
+    if (action === "next" || action === "restore") {
+      if ((active?.id ?? null) !== (input.currentId ?? null)) throw conflict();
+      const [next] = await tx
+        .select()
+        .from(tickets)
+        .where(
+          and(
+            onDay,
+            action === "next"
+              ? eq(tickets.status, "waiting")
+              : and(eq(tickets.status, "skipped"), eq(tickets.id, ticketId)),
+          ),
+        )
+        .orderBy(asc(tickets.number))
+        .limit(1)
+        .for("update");
+      if (!next || next.id !== ticketId) throw conflict();
+      if (active) await closeService(tx, active, "done", stamp);
+    } else {
+      if (!active || active.id !== ticketId) throw conflict();
+      if (action === "skip") {
+        await closeService(tx, active, "skipped", stamp);
+        return { ok: true };
+      }
+    }
+    const order = counter.callVersion + 1;
+    await tx.update(days).set({ callVersion: order }).where(eq(days.day, day));
+    await tx
+      .update(tickets)
+      .set({
+        status: "serving",
+        calledAt: stamp,
+        callOrder: order,
+        closedAt: null,
+        firstCalledAt: action === "next" ? stamp : undefined,
+        servingAt: action === "recall" ? (active.servingAt ?? stamp) : stamp,
+      })
+      .where(eq(tickets.id, ticketId));
+    return { ok: true };
+  });
+}
