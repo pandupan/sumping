@@ -1,7 +1,8 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { services } from "@/lib/schema";
+import { listAssignments, saveAssignment } from "@/lib/officers";
+import { assignments, services } from "@/lib/schema";
 import { adminSession } from "@/lib/auth";
 import { actionInput, serviceInput } from "@/lib/domain";
 import { HttpError, jsonBody, respond } from "@/lib/http";
@@ -23,6 +24,7 @@ async function authorize(req: Request, ctx: Context) {
 export const GET = (req: Request, ctx: Context) =>
   respond(async () => {
     const resource = await authorize(req, ctx);
+    if (resource === "officers") return listAssignments();
     if (resource === "queue") return queueState();
     if (resource === "services")
       return db.select().from(services).orderBy(asc(services.id));
@@ -36,6 +38,7 @@ export const POST = (req: Request, ctx: Context) =>
   respond(async () => {
     const resource = await authorize(req, ctx),
       body = await jsonBody(req);
+    if (resource === "officers") return saveAssignment(body);
     if (resource === "queue") return changeQueue(actionInput.parse(body));
     if (resource === "services") {
       const data = serviceInput.parse(body);
@@ -51,7 +54,11 @@ export const POST = (req: Request, ctx: Context) =>
             422,
             "Jenis formulir layanan yang sudah dibuat harus tetap sama.",
           );
-        await db.update(services).set(data).where(eq(services.id, id));
+        await db.transaction(async (tx) => {
+          await tx.update(services).set(data).where(eq(services.id, id));
+          await tx.delete(assignments).where(and(eq(assignments.serviceId, id),
+            notInArray(assignments.purpose, [...data.purposes, "Lainnya"])));
+        });
       } else await db.insert(services).values(data);
       return { ok: true };
     }

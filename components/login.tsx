@@ -2,10 +2,9 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { createAuthClient } from "better-auth/react";
+import { authClient } from "@/lib/auth-client";
 import { ArrowRight, Eye, EyeOff, KeyRound, LockKeyhole } from "lucide-react";
 import { Footer, Header, Notice } from "./site";
-export const authClient = createAuthClient();
 export function Login() {
   const router = useRouter(),
     [busy, setBusy] = useState(false),

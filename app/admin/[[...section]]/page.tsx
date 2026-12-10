@@ -15,7 +15,7 @@ async function Protected({ params }: Props) {
   const parts = (await params).section ?? [];
   if (
     parts.length > 1 ||
-    !["", "antrean", "rekap", "layanan"].includes(parts[0] ?? "")
+    !["", "antrean", "rekap", "layanan", "petugas"].includes(parts[0] ?? "")
   )
     notFound();
   return <Admin section={parts[0] ?? ""} day={today()} />;

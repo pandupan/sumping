@@ -110,13 +110,13 @@ export const statusLabel = {
   expired: "Berakhir",
 };
 export type QueueStatus = keyof typeof statusLabel;
-export const code = (num: number) => "A" + String(num).padStart(3, "0");
+export const code = (num: number) => "A-" + String(num).padStart(3, "0");
 export function announcementFiles(number: number) {
   if (number >= 1 && number <= 5) return ["bel.mp3", number + ".ogg"];
   return [
     "bel.mp3",
     "awal.mp3",
-    ...Array.from(code(number).slice(1), (digit) => digit + ".mp3"),
+    ...Array.from(String(number).padStart(3, "0"), (digit) => digit + ".mp3"),
     "akhir.mp3",
   ];
 }
@@ -160,7 +160,15 @@ export function periodBounds(period: Period, anchor: string) {
     end: end.toISOString().slice(0, 10),
   };
 }
+export function ticketTime(stamp: string) {
+  const [day, time] = stamp.split(" ");
+  const weekday = new Intl.DateTimeFormat("id-ID", { weekday: "long", timeZone: "UTC" })
+    .format(new Date(day + "T12:00:00Z"));
+  return weekday + ", " + day.split("-").reverse().join("/") + " | " + time;
+}
+export type Assignment = { serviceId: number; purpose: string; officerId: number; name: string; hasPhoto: boolean };
 export type Receipt = {
+  officerName: string | null;
   day: string;
   number: number;
   serviceName: string;

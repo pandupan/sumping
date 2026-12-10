@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -80,6 +80,8 @@ try {
   isolated.pathname = "/" + app;
   const env = {
     ...process.env,
+    SUMPING_QA_PRINT_DIR: folder,
+    SUMPING_PRINTER_NAME: "Xprinter XP-58",
     DATABASE_URL: isolated.href,
     LEGACY_DATABASE: legacy,
     GUEST_PHOTO_DIR: path.join(folder, "guest"),
@@ -107,6 +109,7 @@ try {
   server = spawn(
     process.execPath,
     [
+      "--import", "./tests/capture-printer.mjs",
       "node_modules/next/dist/bin/next",
       "start",
       "-p",
@@ -193,7 +196,7 @@ try {
       .evaluate((el) => getComputedStyle(el).backgroundColor);
   const themeButton = (page) =>
     page.getByRole("button", { name: "Ganti tema terang atau gelap" });
-  assert.equal(await background(guest, ".mission-band"), "rgb(255, 255, 255)");
+  assert.equal(await background(guest, ".destination-card:first-child"), "rgb(255, 255, 255)");
   await guest.evaluate(() => document.fonts.load("500 16px Inter"));
   assert.equal(
     await guest.evaluate(() =>
@@ -212,7 +215,8 @@ try {
     0,
   );
   await guest.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  await expect(guest.locator("a[href$='#page=29']")).toBeAttached();
+  await expect(guest.locator(".destination-card")).toHaveCount(3);
+  await expect(guest.locator(".sumping-welcome img")).toBeVisible();
   await guest
     .getByRole("button", { name: "Ganti tema terang atau gelap" })
     .click();
@@ -222,7 +226,7 @@ try {
     true,
   );
   assert.notEqual(
-    await background(guest, ".mission-band"),
+    await background(guest, ".destination-card:first-child"),
     "rgb(255, 255, 255)",
   );
   await screenshot(guest, "beranda-gelap");
@@ -238,7 +242,7 @@ try {
     true,
   );
   await guest.setViewportSize(opts.viewport);
-  await guest.getByRole("link", { name: "Mulai kunjungan" }).click();
+  await guest.locator('.destination-card[href="/loket"]').click();
   await expect(
     admin.getByRole("heading", { name: "Masuk admin" }),
   ).toBeVisible();
@@ -261,9 +265,20 @@ try {
   await expect(
     admin.getByRole("button", { name: /Mulai layani|Selesaikan/ }),
   ).toHaveCount(0);
-  const lightPanel = await background(admin, ".control-panel");
+  const signedIn = await adminCtx.newPage();
+  await signedIn.goto("/");
+  await expect(signedIn.getByRole("link", { name: "Profil administrator" })).toBeVisible();
+  await signedIn.close();
+  await admin.getByRole("link", { name: "Petugas pelayanan" }).click();
+  await admin.getByRole("button", { name: "Atur petugas untuk Konsultasi Statistik", exact: true }).click();
+  await admin.getByLabel("Nama petugas").fill("Petugas Simulasi");
+  await admin.getByLabel("Foto petugas").setInputFiles("public/media/bps-mark.webp");
+  await admin.getByRole("button", { name: "Simpan petugas" }).click();
+  await expect(admin.getByText("Petugas Simulasi", { exact: true })).toBeVisible();
+  await admin.getByRole("link", { name: "Panggil antrean", exact: true }).click();
+  const lightPanel = await background(admin, ".control-panel:visible");
   await themeButton(admin).click();
-  assert.notEqual(await background(admin, ".control-panel"), lightPanel);
+  assert.notEqual(await background(admin, ".control-panel:visible"), lightPanel);
   await themeButton(admin).click();
   await expect(
     monitor.getByRole("heading", { name: "Menunggu panggilan" }),
@@ -282,7 +297,7 @@ try {
   await expect(monitor.locator(".tv-mode")).toBeVisible();
   assert.equal(await background(monitor, ".call-card"), lightCard);
   assert.equal(await background(monitor, ".tv-mode"), "rgb(255, 255, 255)");
-  await expect(monitor.locator(".site-header:visible")).toHaveCount(0);
+  await expect(monitor.locator(".site-header .clock")).toBeVisible();
   const box = await monitor.locator(".video-frame").boundingBox();
   assert.ok(Math.abs(box.width / box.height - 16 / 9) < 0.02);
   await screenshot(monitor, "monitor-penuh");
@@ -294,7 +309,7 @@ try {
       ".ticket(request_key,day,number,service_id,service_name,kind,name,purpose,status,created_at,called_at,serving_at,call_order) VALUES (?, '2001-01-01',88,1,'Arsip','guest','Tamu simulasi','Arsip','serving','2001-01-01 09:00:00','2001-01-01 09:05:00','2001-01-01 09:05:00',1)",
     [randomUUID()],
   );
-  await expect(monitor.locator(".call-number")).toHaveText("A088");
+  await expect(monitor.locator(".call-number")).toHaveText("A-088");
   await expect(monitor.locator(".call-heading")).toHaveText(
     "Panggilan terakhir",
   );
@@ -355,19 +370,30 @@ try {
   );
   assert.deepEqual(receipts.map((r) => r.number).sort(), [1, 2]);
   assert.equal(receipts[0].day, receipts[1].day);
-  for (const p of [guest, partner]) {
-    await p.waitForFunction(() => window.qaPrinted === 1);
-    await expect(p.locator(".paper-ticket")).toBeVisible();
+  const [firstPage, secondPage] = receipts[0].number === 1 ? [guest, partner] : [partner, guest];
+  assert.equal(receipts.find((r) => r.number === 1).submitted, true);
+  assert.equal(receipts.find((r) => r.number === 2).submitted, false);
+  await expect(secondPage.getByRole("button", { name: "Cetak kembali" })).toBeVisible();
+  await secondPage.getByRole("button", { name: "Cetak kembali" }).click();
+  for (const page of [firstPage, secondPage]) {
+    await expect(page.getByRole("heading", { name: "Pilih layanan kunjungan" })).toBeVisible();
+    assert.equal(await page.evaluate(() => window.qaPrinted ?? 0), 0);
   }
-  await guest.emulateMedia({ media: "print" });
-  await expect(guest.locator(".site-header:visible")).toHaveCount(0);
-  await expect(
-    guest.getByRole("heading", { name: "Nomor antrean Anda" }),
-  ).toBeVisible();
-  await guest.emulateMedia({ media: "screen" });
+  assert.equal(receipts[0].officerName, "Petugas Simulasi");
+  assert.equal(receipts[1].officerName, null);
+  assert.ok(existsSync(path.join(folder, "A-001.bin")));
+  assert.ok(existsSync(path.join(folder, "A-002.bin")));
+  if (process.env.SUMPING_QA_SCREENSHOTS) {
+    await copyFile(path.join(folder, receipts[0].number === 1 ? "A-001.bin" : "A-002.bin"),
+      path.join(process.env.SUMPING_QA_SCREENSHOTS, "tiket.bin"));
+  }
   const payload = (await bodySent).postDataJSON();
+  const reassign = await adminCtx.request.post("/api/admin/officers", {
+    data: { serviceId: payload.serviceId, purpose: payload.purpose, name: "Petugas Pengganti", removePhoto: true },
+  });
+  assert.equal(reassign.status(), 200);
   const retry = await ctx1.request.post("/api/visits", { data: payload });
-  assert.equal((await retry.json()).number, receipts[0].number);
+  assert.deepEqual(await retry.json(), { ...receipts[0], submitted: true });
   assert.equal(
     (await query("SELECT COUNT(*) n FROM " + quote(legacy) + ".tamu"))[0].n,
     1,
@@ -382,11 +408,6 @@ try {
   );
   for (const sub of ["guest", "partner"])
     assert.equal((await readdir(path.join(folder, sub))).length, 1);
-  await Promise.all(
-    [guest, partner].map((p) =>
-      p.evaluate(() => window.dispatchEvent(new Event("afterprint"))),
-    ),
-  );
   await expect(
     guest.getByRole("heading", { name: "Pilih layanan kunjungan" }),
   ).toBeVisible();
@@ -429,10 +450,21 @@ try {
   await expect(partner.locator(".legacy-history tbody")).toContainText(
     "Mitra Simulasi",
   );
-  await admin.getByRole("button", { name: /Panggil berikutnya.*A001/ }).click();
-  await expect(monitor.locator(".call-number")).toHaveText("A001");
+  await admin.getByRole("button", { name: /Panggil berikutnya.*A-001/ }).click();
+  await expect(monitor.locator(".call-number")).toHaveText("A-001");
   const queueNow = async () =>
     (await adminCtx.request.get("/api/admin/queue")).json();
+  const assignedNumber = "A-" + String(receipts[0].number).padStart(3, "0");
+  async function checkOfficer() {
+    const shown = await monitor.locator(".call-number").innerText();
+    const assigned = shown === assignedNumber;
+    await expect(monitor.locator(".officer-card p")).toHaveText(assigned ? "Petugas Simulasi" : "Belum ditugaskan");
+    if (assigned) {
+      await expect(monitor.locator("img.officer-portrait")).toBeVisible();
+      await monitor.waitForFunction(() => document.querySelector("img.officer-portrait")?.naturalHeight === 320);
+    }
+  }
+  await checkOfficer();
   const first = await queueNow();
   assert.equal(first.current.status, "serving");
   const staleCall = {
@@ -477,13 +509,14 @@ try {
   await expect(monitor.locator(".call-heading")).toHaveText(
     "Panggilan terakhir",
   );
-  await expect(monitor.locator(".call-number")).toHaveText("A001");
+  await expect(monitor.locator(".call-number")).toHaveText("A-001");
   assert.equal((await queueNow()).current, null);
   await admin
     .getByRole("link", { name: "Panggil antrean", exact: true })
     .click();
-  await admin.getByRole("button", { name: /Panggil berikutnya.*A002/ }).click();
-  await expect(monitor.locator(".call-number")).toHaveText("A002");
+  await admin.getByRole("button", { name: /Panggil berikutnya.*A-002/ }).click();
+  await expect(monitor.locator(".call-number")).toHaveText("A-002");
+  await checkOfficer();
   await query(
     "UPDATE " +
       quote(app) +
@@ -491,7 +524,8 @@ try {
     [first.day],
   );
   await admin.getByRole("button", { name: "Panggil kembali" }).click();
-  await expect(monitor.locator(".call-number")).toHaveText("A001");
+  await expect(monitor.locator(".call-number")).toHaveText("A-001");
+  await checkOfficer();
   const restored = await queueNow();
   assert.equal(restored.counts.done, 1);
   assert.equal(restored.current.id, first.current.id);
@@ -507,8 +541,8 @@ try {
     },
   });
   assert.equal((await complaint.json()).number, 3);
-  await admin.getByRole("button", { name: /Panggil berikutnya.*A003/ }).click();
-  await expect(monitor.locator(".call-number")).toHaveText("A003");
+  await admin.getByRole("button", { name: /Panggil berikutnya.*A-003/ }).click();
+  await expect(monitor.locator(".call-number")).toHaveText("A-003");
   const advanced = await queueNow();
   assert.equal(advanced.counts.done, 2);
   assert.equal(advanced.current.status, "serving");
@@ -550,7 +584,7 @@ try {
     "Rerata dua pelayanan harus memasukkan dua menit yang terukur",
   );
   assert.equal(typeof metrics.wait, "number");
-  await expect(monitor.locator(".previous-calls")).toContainText("A001");
+  await expect(monitor.locator(".previous-calls")).toHaveCount(0);
   await screenshot(admin, "rekap");
   const csv = await adminCtx.request.get("/api/admin/export?period=all");
   assert.equal(csv.status(), 200);

@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  outputFileTracingIncludes: { "/api/visits{,/**}": ["./scripts/print-ticket.py", "./public/media/bps-tasikmalaya.webp", "./public/media/berakhlak.webp", "./public/media/bangga-melayani-bangsa.webp"] },
   cacheComponents: true,
   partialPrefetching: true,
   reactCompiler: true,

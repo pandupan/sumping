@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   BookOpen,
+  ContactRound,
   ChartNoAxesColumn,
   ClipboardPenLine,
   LogOut,
@@ -14,10 +15,11 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from "lucide-react";
-import { authClient } from "./login";
+import { authClient } from "@/lib/auth-client";
 import { Brand, Clock, Notice, ThemeButton } from "./site";
 import { QueueView } from "./admin-queue";
 import { ReportsView } from "./admin-reports";
+import { OfficersView } from "./admin-officers";
 import { ServicesView } from "./admin-services";
 
 const nav = [
@@ -39,6 +41,7 @@ const nav = [
     Icon: BookOpen,
     href: "/admin/layanan",
   },
+  { key: "petugas", title: "Petugas pelayanan", Icon: ContactRound, href: "/admin/petugas" },
 ];
 export function Admin({
   section: route,
@@ -146,6 +149,8 @@ export function Admin({
             <ReportsView day={day} />
           ) : section === "layanan" ? (
             <ServicesView />
+          ) : section === "petugas" ? (
+            <OfficersView />
           ) : (
             <QueueView />
           )}

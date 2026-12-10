@@ -22,6 +22,20 @@
       "when": 1796861232424,
       "tag": "0002_urutan_panggilan",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1796886630624,
+      "tag": "0003_petugas_pelayanan",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1796888746472,
+      "tag": "0004_status_cetak_tiket",
+      "breakpoints": true
     }
   ]
 }

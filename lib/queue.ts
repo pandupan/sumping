@@ -14,17 +14,18 @@ import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { db } from "./db";
-import { complaints, days, services, tickets } from "./schema";
+import { assignments, complaints, days, officers, services, tickets } from "./schema";
 import { guests, partners, partnerVisits } from "./legacy";
 import { actionInput, today, wibNow, type Receipt, type Visit } from "./domain";
 import { HttpError } from "./http";
 import type { z } from "zod";
 
-const receiptFields = {
+export const receiptFields = {
   number: tickets.number,
   day: tickets.day,
   createdAt: tickets.createdAt,
   serviceName: tickets.serviceName,
+  officerName: officers.name,
 };
 const queueFields = {
   ...receiptFields,
@@ -38,6 +39,7 @@ const lookupReceipt = (key: string) =>
   db
     .select(receiptFields)
     .from(tickets)
+    .leftJoin(officers, eq(tickets.officerId, officers.id))
     .where(eq(tickets.requestKey, key))
     .limit(1);
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -123,6 +125,7 @@ export async function issueTicket(visit: Visit): Promise<Receipt> {
       const [existing] = await tx
         .select(receiptFields)
         .from(tickets)
+        .leftJoin(officers, eq(tickets.officerId, officers.id))
         .where(eq(tickets.requestKey, visit.requestKey))
         .for("update");
       if (existing) return existing;
@@ -182,7 +185,12 @@ export async function issueTicket(visit: Visit): Promise<Receipt> {
         });
         visitId = record.insertId;
       }
+      const [assigned] = await tx.select({ id: officers.id, name: officers.name })
+        .from(assignments).innerJoin(officers, eq(assignments.officerId, officers.id))
+        .where(and(eq(assignments.serviceId, service.id),
+          eq(assignments.purpose, visit.otherPurpose ? "Lainnya" : visit.purpose)));
       const receipt = {
+        officerName: assigned?.name ?? null,
         number: counter.lastNumber + 1,
         day,
         createdAt: stamp,
@@ -193,7 +201,11 @@ export async function issueTicket(visit: Visit): Promise<Receipt> {
         .set({ lastNumber: receipt.number })
         .where(eq(days.day, day));
       await tx.insert(tickets).values({
-        ...receipt,
+        day,
+        number: receipt.number,
+        createdAt: stamp,
+        serviceName: service.name,
+        officerId: assigned?.id ?? null,
         serviceId: service.id,
         kind: visit.kind,
         requestKey: visit.requestKey,
@@ -225,8 +237,11 @@ function recentCalls(day: string, limit: number) {
       calledAt: tickets.calledAt,
       status: tickets.status,
       order: tickets.callOrder,
+      officerName: officers.name,
+      photoId: sql<number | null>`CASE WHEN ${officers.portrait} IS NULL THEN NULL ELSE ${officers.id} END`,
     })
     .from(tickets)
+    .leftJoin(officers, eq(tickets.officerId, officers.id))
     .where(and(lte(tickets.day, day), isNotNull(tickets.calledAt)))
     .orderBy(
       desc(tickets.day),
@@ -239,7 +254,7 @@ function recentCalls(day: string, limit: number) {
 }
 export async function monitorState() {
   const day = today();
-  const [lastCalled, ...older] = await recentCalls(day, 4);
+  const [lastCalled] = await recentCalls(day, 1);
   const active =
     lastCalled?.day === day &&
     (lastCalled.status === "serving" || lastCalled.status === "called");
@@ -248,7 +263,6 @@ export async function monitorState() {
     version: lastCalled?.order ?? 0,
     lastCalled: lastCalled ?? null,
     current: active ? lastCalled : null,
-    previous: older.filter((call) => call.day === day),
   };
 }
 export async function queueState() {
@@ -263,17 +277,20 @@ export async function queueState() {
     db
       .select(queueFields)
       .from(tickets)
+      .leftJoin(officers, eq(tickets.officerId, officers.id))
       .where(and(onDay, inArray(tickets.status, ["called", "serving"])))
       .limit(1),
     db
       .select(queueFields)
       .from(tickets)
+      .leftJoin(officers, eq(tickets.officerId, officers.id))
       .where(and(onDay, eq(tickets.status, "waiting")))
       .orderBy(asc(tickets.number))
       .limit(100),
     db
       .select(queueFields)
       .from(tickets)
+      .leftJoin(officers, eq(tickets.officerId, officers.id))
       .where(and(onDay, eq(tickets.status, "skipped")))
       .orderBy(desc(tickets.calledAt))
       .limit(100),

@@ -1,0 +1,1 @@
+ALTER TABLE `ticket` ADD `print_state` enum('ready','claimed','submitted') DEFAULT 'ready' NOT NULL;

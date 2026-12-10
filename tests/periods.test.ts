@@ -3,11 +3,12 @@ import test from "node:test";
 import {
   announcementFiles,
   code,
+  ticketTime,
   periodBounds,
   today,
   wibNow,
 } from "../lib/domain";
-test("rekaman OGG utuh segera setelah bel untuk A001 sampai A005", () => {
+test("rekaman OGG utuh segera setelah bel untuk A-001 sampai A-005", () => {
   for (let number = 1; number <= 5; number++)
     assert.deepEqual(announcementFiles(number), ["bel.mp3", number + ".ogg"]);
   assert.deepEqual(announcementFiles(16), [
@@ -21,8 +22,9 @@ test("rekaman OGG utuh segera setelah bel untuk A001 sampai A005", () => {
 });
 
 test("nomor A dan pergantian hari tepat tengah malam WIB", () => {
-  assert.equal(code(1), "A001");
-  assert.equal(code(1001), "A1001");
+  assert.equal(ticketTime("2026-12-10 10:06:36"), "Kamis, 10/12/2026 | 10:06:36");
+  assert.equal(code(1), "A-001");
+  assert.equal(code(1001), "A-1001");
   assert.equal(today(new Date("2026-12-31T16:59:59Z")), "2026-12-31");
   assert.equal(wibNow(new Date("2026-12-31T17:00:00Z")), "2027-01-01 00:00:00");
 });

@@ -1,10 +1,12 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import {
   BellRing,
+  UserRound,
   Expand,
   MonitorPlay,
   Radio,
@@ -232,7 +234,9 @@ export function MonitorScreen() {
       <header className="site-header">
         <div className="container header-inner">
           <Brand />
+          <h1 className="monitor-welcome">Wilujeng Sumping di BPS Kota Tasikmalaya</h1>
           <div className="header-actions">
+            <Clock withDate />
             <ThemeButton />
             <button
               type="button"
@@ -256,18 +260,6 @@ export function MonitorScreen() {
         </div>
       </header>
       <main id="utama" className="container monitor-main">
-        <div className="workspace-top">
-          <div className="page-heading">
-            <p className="eyebrow">
-              <i /> Ruang tunggu
-            </p>
-            <h1>Monitor antrean</h1>
-          </div>
-          <div className="monitor-time">
-            <Clock />
-            {day && <span>{dateLabel(day, true)}</span>}
-          </div>
-        </div>
         {query.error && (
           <Notice>Monitor sedang menyambungkan ulang ke server.</Notice>
         )}
@@ -295,6 +287,7 @@ export function MonitorScreen() {
                 )}
               </div>
             </section>
+            <div className="monitor-sidebar">
             <section className="call-card" aria-live="polite">
               <div className="call-heading">
                 <BellRing size={20} />{" "}
@@ -324,23 +317,16 @@ export function MonitorScreen() {
                 )
               )}
             </section>
-          </div>
-          <section className="previous-calls" aria-label="Panggilan sebelumnya">
-            <h2>Panggilan sebelumnya</h2>
-            <div>
-              {query.data?.previous.length ? (
-                query.data.previous.map((item) => (
-                  <article key={item.number}>
-                    <strong>{code(item.number)}</strong>
-                    <span>{item.serviceName}</span>
-                    <time>{item.calledAt?.slice(11, 16)} WIB</time>
-                  </article>
-                ))
-              ) : (
-                <p>Belum ada panggilan sebelumnya.</p>
-              )}
+            <section className="officer-card" aria-label="Petugas pelayanan">
+              {shown?.photoId ? (
+                <Image className="officer-portrait" src={"/api/officer-photo?id=" + shown.photoId}
+                  alt={"Foto " + shown.officerName} width={240} height={320} unoptimized />
+              ) : <div className="officer-portrait empty-portrait" aria-hidden="true"><UserRound /></div>}
+              <h2>Petugas pelayanan</h2>
+              <p>{shown?.officerName ?? (shown ? "Belum ditugaskan" : "Menunggu panggilan")}</p>
+            </section>
             </div>
-          </section>
+          </div>
         </div>
         <div className="monitor-tools">
           <span>

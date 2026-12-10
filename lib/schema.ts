@@ -5,6 +5,8 @@ import {
   index,
   int,
   json,
+  mediumtext,
+  primaryKey,
   mysqlEnum,
   mysqlTable,
   text,
@@ -69,6 +71,18 @@ export const services = mysqlTable("service", {
   purposes: json("purposes").$type<string[]>().notNull(),
   active: boolean("active").default(true).notNull(),
 });
+// Profiles are immutable so issued tickets retain their assigned name and portrait.
+export const officers = mysqlTable("officer", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 100 }).notNull(),
+  portrait: mediumtext("portrait"),
+});
+export const assignments = mysqlTable("officer_assignment", {
+  serviceId: int("service_id").notNull().references(() => services.id),
+  purpose: varchar("purpose", { length: 50 }).notNull(),
+  officerId: int("officer_id").notNull().references(() => officers.id),
+}, (t) => [primaryKey({ columns: [t.serviceId, t.purpose] })]);
+
 export const days = mysqlTable("queue_day", {
   day: date("day", { mode: "string" }).primaryKey(),
   lastNumber: int("last_number").notNull().default(0),
@@ -78,12 +92,14 @@ export const tickets = mysqlTable(
   "ticket",
   {
     id: int("id").autoincrement().primaryKey(),
+    printState: mysqlEnum("print_state", ["ready", "claimed", "submitted"]).default("ready").notNull(),
     requestKey: varchar("request_key", { length: 36 }).notNull().unique(),
     day: date("day", { mode: "string" }).notNull(),
     number: int("number").notNull(),
     serviceId: int("service_id")
       .notNull()
       .references(() => services.id),
+    officerId: int("officer_id").references(() => officers.id),
     serviceName: varchar("service_name", { length: 80 }).notNull(),
     kind: mysqlEnum("kind", ["guest", "partner", "complaint"]).notNull(),
     visitId: int("visit_id"),

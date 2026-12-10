@@ -11,12 +11,15 @@ import {
   ArrowUpRight,
   Clock3,
   LogIn,
+  CircleUserRound,
   Menu,
   Moon,
   RotateCw,
   Sun,
   X,
 } from "lucide-react";
+
+import { authClient } from "@/lib/auth-client";
 
 export const profileUrl = "https://ppid.bps.go.id/?mfd=3278";
 const useTheme = create<{ dark: boolean; toggle: () => void }>((set) => ({
@@ -78,24 +81,19 @@ export function Brand() {
       href="/"
       aria-label="Sumping · Beranda BPS Kota Tasikmalaya"
     >
-      <Image
-        src="/media/bps-mark.webp"
-        alt=""
-        width={46}
-        height={38}
-        priority
-      />
-      <span>
-        <strong>
-          Sumping<span className="brand-period">.</span>
-        </strong>
-        <small>BPS Kota Tasikmalaya</small>
-      </span>
+      <Image className="official-logo" src="/media/bps-tasikmalaya.webp" alt="Badan Pusat Statistik Kota Tasikmalaya" width={200} height={38} preload />
     </Link>
   );
 }
+const navigation = [
+  ["Beranda", "/"],
+  ["Loket Mandiri", "/loket"],
+  ["Monitor Antrian", "/monitor"],
+];
+
 export function Header() {
   const path = usePathname();
+  const { data: session } = authClient.useSession();
   const [open, setOpen] = useState(false);
   return (
     <header
@@ -107,18 +105,18 @@ export function Header() {
       <div className="container header-inner">
         <Brand />
         <nav className="top-nav" aria-label="Navigasi utama">
-          <Link aria-current={path === "/" ? "page" : undefined} href="/">
-            Beranda
-          </Link>
-          <Link href="/#akses">Layanan</Link>
-          <Link href="/#produk">Produk PPID</Link>
-          <Link href="/#statda">Statistik daerah</Link>
+          {navigation.map(([label, url]) => (
+            <Link key={url} href={url} aria-current={path === url ? "page" : undefined}>{label}</Link>
+          ))}
         </nav>
         <div className="header-actions">
+          <Clock />
           <ThemeButton />
-          <Link className="btn btn-outline login-link" href="/admin">
-            <LogIn size={16} /> Masuk admin
-          </Link>
+          {session?.user ? (
+            <Link className="icon-btn" href="/admin" aria-label="Profil administrator"><CircleUserRound size={22} /></Link>
+          ) : (
+            <Link className="btn btn-outline login-link" href="/masuk"><LogIn size={16} /> Login</Link>
+          )}
           <button
             type="button"
             className="icon-btn menu-mobile"
@@ -137,12 +135,7 @@ export function Header() {
           className="mobile-links"
           aria-label="Navigasi seluler"
         >
-          {[
-            ["Beranda", "/"],
-            ["Layanan", "/#akses"],
-            ["Produk PPID", "/#produk"],
-            ["Statistik daerah", "/#statda"],
-          ].map(([label, url]) => (
+          {navigation.map(([label, url]) => (
             <Link key={url} href={url} onClick={() => setOpen(false)}>
               {label}
             </Link>
@@ -156,16 +149,6 @@ export function Footer() {
   return (
     <footer className="site-footer">
       <div className="container footer-grid">
-        <div>
-          <Image
-            className="official-logo"
-            src="/media/bps-tasikmalaya.webp"
-            alt="Badan Pusat Statistik Kota Tasikmalaya"
-            width={200}
-            height={38}
-          />
-          <p>Sumping · Sentra Unit Mandiri Pelayanan Informasi Pengunjung</p>
-        </div>
         <div>
           <h2>Layanan</h2>
           <Link href="/loket">Loket mandiri</Link>
@@ -186,7 +169,9 @@ export function Footer() {
             </a>
           ))}
         </div>
+        <Image className="official-logo" src="/media/bps-tasikmalaya.webp" alt="Badan Pusat Statistik Kota Tasikmalaya" width={200} height={38} />
       </div>
+      <p className="site-credit">Made with love by <a href="https://pandupangestu.my.id" target="_blank" rel="noreferrer">Pandu</a> from House Targaryen</p>
     </footer>
   );
 }

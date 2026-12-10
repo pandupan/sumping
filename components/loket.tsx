@@ -5,7 +5,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import {
   ArrowLeft,
-  ArrowRight,
   BookOpen,
   Check,
   ChevronRight,
@@ -13,7 +12,6 @@ import {
   Handshake,
   MessageSquareText,
   Printer,
-  Ticket,
 } from "lucide-react";
 import { CameraField } from "./camera";
 import { VisitorHistory } from "./visitor-history";
@@ -21,7 +19,6 @@ import { Clock, Footer, Header, Notice } from "./site";
 import { request, requestKey } from "@/lib/client";
 import {
   code,
-  dateLabel,
   institutions,
   occupations,
   type Receipt,
@@ -90,6 +87,8 @@ function TextField({
     </label>
   );
 }
+type TicketStatus = Receipt & { submitted: boolean; requestKey: string };
+
 function VisitForm({
   service,
   back,
@@ -97,7 +96,7 @@ function VisitForm({
 }: {
   service: Service;
   back: () => void;
-  issued: (ticket: Receipt) => void;
+  issued: (ticket: TicketStatus) => void;
 }) {
   const [photo, setPhoto] = useState(""),
     [nik, setNik] = useState(""),
@@ -114,8 +113,8 @@ function VisitForm({
     onSuccess: (_, value) => setVerified(value),
   });
   const submit = useMutation({
-    mutationFn: (body: object) => request<Receipt>("/api/visits", body),
-    onSuccess: issued,
+    mutationFn: (body: object) => request<Receipt & { submitted: boolean }>("/api/visits", body),
+    onSuccess: (ticket) => issued({ ...ticket, requestKey: key.current }),
     onSettled: () => {
       submitting.current = false;
     },
@@ -312,45 +311,38 @@ function VisitForm({
     </>
   );
 }
-function TicketResult({ data, done }: { data: Receipt; done: () => void }) {
-  const doneRef = useRef(done);
+function TicketResult({ data, done }: { data: TicketStatus; done: () => void }) {
+  const retry = useMutation({
+    mutationFn: () => request<{ submitted: boolean }>("/api/visits/print", { requestKey: data.requestKey }),
+  });
+  const submitted = data.submitted || retry.data?.submitted;
   useEffect(() => {
-    const complete = () => doneRef.current();
-    window.addEventListener("afterprint", complete);
-    const t = setTimeout(() => window.print(), 300);
-    return () => {
-      clearTimeout(t);
-      window.removeEventListener("afterprint", complete);
-    };
-  }, []);
+    if (!submitted) return;
+    const timer = setTimeout(done, 2500);
+    return () => clearTimeout(timer);
+  }, [submitted, done]);
   return (
-    <div className="ticket-result">
-      <section className="paper-ticket" aria-live="polite">
-        <Ticket size={30} />
-        <p>BPS Kota Tasikmalaya</p>
-        <h1>Nomor antrean Anda</h1>
-        <strong>{code(data.number)}</strong>
-        <h2>{data.serviceName}</h2>
-        <span>
-          {dateLabel(data.day)} · {data.createdAt.slice(11, 16)} WIB
-        </span>
-        <hr />
-        <p>Simpan tiket ini dan tunggu panggilan pada monitor.</p>
-      </section>
-      <div className="ticket-actions">
-        <button className="btn btn-primary" onClick={() => window.print()}>
-          <Printer size={17} /> Cetak kembali
-        </button>
-        <button className="btn btn-outline" onClick={done}>
-          Kembali ke layanan <ArrowRight size={16} />
-        </button>
-      </div>
-    </div>
+    <section className="ticket-result" aria-live="polite">
+      <h1>Nomor antrean {code(data.number)}</h1>
+      {submitted ? (
+        <p>Tiket sudah dikirim ke printer loket.</p>
+      ) : (
+        <>
+          <Notice>{retry.error?.message ?? "Kunjungan sudah tersimpan. Periksa printer dan kertas. Jika tiket belum keluar, cetak kembali nomor ini."}</Notice>
+          <div className="ticket-actions">
+            <button className="btn btn-primary" disabled={retry.isPending} onClick={() => retry.mutate()}>
+              <Printer size={17} /> {retry.isPending ? "Mengirim…" : "Cetak kembali"}
+            </button>
+            <button className="btn btn-outline" disabled={retry.isPending} onClick={done}>Kembali ke layanan</button>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 export function Loket() {
   const [service, setService] = useState<Service | null>(null),
-    [ticket, setTicket] = useState<Receipt | null>(null);
+    [ticket, setTicket] = useState<TicketStatus | null>(null);
   const list = useQuery({
     queryKey: ["services"],
     queryFn: () => request<Service[]>("/api/services"),
