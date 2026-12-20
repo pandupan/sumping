@@ -237,83 +237,8 @@ html {
 .data-pager li {
   gap: 2px;
 }
-.broadcast {
-  display: grid;
-  gap: 16px;
-}
-.monitor-grid {
-  grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr);
-}
-.video-card {
-  align-self: center;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.monitor-sidebar { display: grid; grid-template-rows: auto 1fr; gap: 12px; min-width: 0; }
-.monitor-sidebar .call-card { padding: clamp(14px, 1.5vw, 25px); }
-.monitor-sidebar .call-number { font-size: clamp(2.8rem, 5.6vw, 7rem); }
-.monitor-welcome { font-size: clamp(.88rem, 1.5vw, 1.6rem); font-weight: 600; }
-.officer-card { display: grid; justify-items: center; align-content: center; gap: 5px; padding: 14px;
-  text-align: center; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-.officer-portrait { width: clamp(65px, 7vw, 130px); height: auto; aspect-ratio: 3/4; object-fit: cover; border-radius: 6px; }
-.empty-portrait { background: var(--wash); display: grid; place-items: center; color: var(--muted-text); }
-.officer-card h2 { font-size: .85rem; margin: 4px 0 0; color: var(--muted-text); }
-.officer-card p { font-size: clamp(1rem, 1.6vw, 2rem); overflow-wrap: anywhere; font-weight: 600; }
 .officer-fields { display: grid; gap: 15px; margin-top: 18px; }
 .officer-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.tv-mode {
-  background: var(--page);
-  min-height: 100dvh;
-}
-.tv-mode .workspace-top,
-.tv-mode .monitor-tools {
-  display: none;
-}
-.tv-mode .monitor-main {
-  width: 100%;
-  max-width: none;
-  height: calc(100dvh - 70px);
-  margin: 0;
-  padding: 1.2vw;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.tv-mode .broadcast {
-  flex: 1;
-  min-height: 0;
-  grid-template-rows: minmax(0, 1fr);
-  gap: 1vw;
-}
-.tv-mode .monitor-grid {
-  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
-  gap: 1vw;
-}
-.tv-mode .video-card {
-  align-self: stretch;
-  display: grid;
-  place-items: center;
-  container-type: size;
-}
-.tv-mode .video-frame {
-  width: min(100cqw, 177.77778cqh);
-  aspect-ratio: 16/9;
-  border-radius: 12px;
-  overflow: hidden;
-}
-.tv-mode .monitor-sidebar { grid-template-rows: minmax(min-content, .85fr) minmax(min-content, 1.15fr); }
-.tv-mode .officer-portrait { width: min(52%, 20vh); }
-.tv-mode .call-number {
-  font-size: clamp(2rem, 6.7vw, 12rem);
-}
-.tv-mode .call-heading,
-.tv-mode .call-card p {
-  font-size: clamp(0.8rem, 1.18vw, 2rem);
-}
-.tv-mode .call-card h2 {
-  font-size: clamp(1.05rem, 2vw, 3.5rem);
-}
 @media (max-width: 800px) {
   .site-header .header-inner {
     min-height: 65px;
@@ -346,20 +271,7 @@ html {
   .history-filters .field:first-child {
     flex-basis: 100%;
   }
-  .monitor-page .header-inner { flex-wrap: wrap; padding-block: 8px; }
-  .monitor-welcome { order: 3; width: 100%; }
-  .monitor-grid {
-    grid-template-columns: 1fr;
-  }
-  .tv-mode .monitor-grid {
-    grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr);
-  }
-  .tv-mode .monitor-grid .call-card {
-    grid-row: auto;
-  }
-  .tv-mode .call-card {
-    padding: 5px;
-  }
+
 }
 @media print {
   .site-header,
@@ -370,4 +282,23 @@ html {
   .site-footer {
     display: none;
   }
+}
+
+.public-brand-group, .service-badges { display: flex; align-items: center; gap: 10px; }
+.service-badges { padding-left: 10px; border-left: 1px solid var(--line); }
+.service-badges img { width: auto; height: clamp(21px, 2vw, 32px); }
+.service-badges img:last-child { height: clamp(29px, 2.8vw, 42px); }
+.dark .service-badges { background: white; padding: 4px 8px; border-radius: 5px; }
+@media (min-width: 761px) and (max-width: 1120px) {
+  .site-header:has(.service-badges) .top-nav { display: none; }
+  .site-header:has(.service-badges) .menu-mobile { display: flex; }
+  .site-header:has(.service-badges) .mobile-links { display: flex; justify-content: center; gap: 18px; padding: 8px; }
+}
+@media (max-width: 760px) {
+  .site-header:has(.service-badges) .header-inner { display: grid; grid-template-columns: 1fr auto; gap: 5px; padding-block: 6px; }
+  .public-brand-group:has(.service-badges) { display: contents; }
+  .site-header:has(.service-badges) .header-actions { grid-column: 2; grid-row: 1; }
+  .service-badges { grid-column: 1/-1; grid-row: 2; border-left: 0; padding-left: 0; }
+  .service-badges img { height: 19px; }
+  .service-badges img:last-child { height: 24px; }
 }

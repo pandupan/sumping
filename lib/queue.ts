@@ -44,6 +44,7 @@ const lookupReceipt = (key: string) =>
     .limit(1);
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+// Kunci penghitung per hari agar dua loket tidak mendapat nomor yang sama.
 async function lockDay(tx: Transaction, day: string) {
   await tx.insert(days).values({ day }).onDuplicateKeyUpdate({ set: { day } });
   const [row] = await tx
@@ -185,6 +186,7 @@ export async function issueTicket(visit: Visit): Promise<Receipt> {
         });
         visitId = record.insertId;
       }
+      // Simpan penugasan saat tiket terbit agar cetakan dan monitor menampilkan petugas yang sama.
       const [assigned] = await tx.select({ id: officers.id, name: officers.name })
         .from(assignments).innerJoin(officers, eq(assignments.officerId, officers.id))
         .where(and(eq(assignments.serviceId, service.id),

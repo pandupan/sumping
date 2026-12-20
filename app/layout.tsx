@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Providers } from "@/components/site";
 import "./globals.css";
 import "./sumping.css";
+import "./monitor.css";
 
 export const metadata: Metadata = {
   title: {

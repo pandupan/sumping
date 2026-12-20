@@ -35,7 +35,7 @@ async function Sheet({ searchParams }: Props) {
           src="/media/bps-tasikmalaya.webp"
           alt="Badan Pusat Statistik Kota Tasikmalaya"
           width={210}
-          height={40}
+          height={35}
         />
         <PrintButton />
       </div>

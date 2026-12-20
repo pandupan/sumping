@@ -967,7 +967,11 @@ input[type="checkbox"] {
   padding: 28px;
   text-align: center;
 }
-.call-card:before {
+.call-card::before,
+.monitor-date-card::before,
+.officer-card::before {
+  z-index: 1;
+  pointer-events: none;
   content: "";
   position: absolute;
   inset: 0 0 auto;
@@ -1847,9 +1851,6 @@ th {
   }
   .monitor-time {
     justify-items: start;
-  }
-  .monitor-grid .call-card {
-    grid-row: 1;
   }
   .call-number {
     font-size: 4.3rem;

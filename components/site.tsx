@@ -81,8 +81,45 @@ export function Brand() {
       href="/"
       aria-label="Sumping · Beranda BPS Kota Tasikmalaya"
     >
-      <Image className="official-logo" src="/media/bps-tasikmalaya.webp" alt="Badan Pusat Statistik Kota Tasikmalaya" width={200} height={38} preload />
+      <Image
+        className="official-logo"
+        src="/media/bps-tasikmalaya.webp"
+        alt="Badan Pusat Statistik Kota Tasikmalaya"
+        width={200}
+        height={34}
+        preload
+      />
     </Link>
+  );
+}
+export function WbkLogo() {
+  return (
+    <Image
+      src="/media/wbk.webp"
+      alt="WBK · Wilayah Bebas dari Korupsi"
+      width={40}
+      height={40}
+    />
+  );
+}
+
+export function ServiceBadges({ withWbk = true }: { withWbk?: boolean }) {
+  return (
+    <div className="service-badges" aria-label="Identitas pelayanan">
+      <Image
+        src="/media/berakhlak.webp"
+        alt="BerAKHLAK"
+        width={90}
+        height={33}
+      />
+      <Image
+        src="/media/bangga-melayani-bangsa.webp"
+        alt="Bangga Melayani Bangsa"
+        width={74}
+        height={32}
+      />
+      {withWbk && <WbkLogo />}
+    </div>
   );
 }
 const navigation = [
@@ -103,19 +140,36 @@ export function Header() {
       }}
     >
       <div className="container header-inner">
-        <Brand />
+        <div className="public-brand-group">
+          <Brand />
+          {path === "/" && <ServiceBadges />}
+        </div>
         <nav className="top-nav" aria-label="Navigasi utama">
           {navigation.map(([label, url]) => (
-            <Link key={url} href={url} aria-current={path === url ? "page" : undefined}>{label}</Link>
+            <Link
+              key={url}
+              href={url}
+              aria-current={path === url ? "page" : undefined}
+            >
+              {label}
+            </Link>
           ))}
         </nav>
         <div className="header-actions">
           <Clock />
           <ThemeButton />
           {session?.user ? (
-            <Link className="icon-btn" href="/admin" aria-label="Profil administrator"><CircleUserRound size={22} /></Link>
+            <Link
+              className="icon-btn"
+              href="/admin"
+              aria-label="Profil administrator"
+            >
+              <CircleUserRound size={22} />
+            </Link>
           ) : (
-            <Link className="btn btn-outline login-link" href="/masuk"><LogIn size={16} /> Login</Link>
+            <Link className="btn btn-outline login-link" href="/masuk">
+              <LogIn size={16} /> Login
+            </Link>
           )}
           <button
             type="button"
@@ -169,9 +223,21 @@ export function Footer() {
             </a>
           ))}
         </div>
-        <Image className="official-logo" src="/media/bps-tasikmalaya.webp" alt="Badan Pusat Statistik Kota Tasikmalaya" width={200} height={38} />
+        <Image
+          className="official-logo"
+          src="/media/bps-tasikmalaya.webp"
+          alt="Badan Pusat Statistik Kota Tasikmalaya"
+          width={200}
+          height={34}
+        />
       </div>
-      <p className="site-credit">Made with love by <a href="https://pandupangestu.my.id" target="_blank" rel="noreferrer">Pandu</a> from House Targaryen</p>
+      <p className="site-credit">
+        Made with love by{" "}
+        <a href="https://pandupangestu.my.id" target="_blank" rel="noreferrer">
+          Pandu
+        </a>{" "}
+        from House Targaryen
+      </p>
     </footer>
   );
 }

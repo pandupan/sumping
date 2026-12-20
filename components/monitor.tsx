@@ -5,8 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import {
-  BellRing,
   UserRound,
+  BellRing,
   Expand,
   MonitorPlay,
   Radio,
@@ -14,9 +14,16 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { Brand, Clock, Notice, ThemeButton } from "./site";
+import {
+  Brand,
+  Clock,
+  Notice,
+  ServiceBadges,
+  ThemeButton,
+  WbkLogo,
+} from "./site";
 import { request } from "@/lib/client";
-import { announcementFiles, code, dateLabel } from "@/lib/domain";
+import { announcementFiles, code } from "@/lib/domain";
 import type { MonitorState } from "@/lib/queue";
 
 const videoId = "q9BYxUJ-4z4";
@@ -231,35 +238,42 @@ export function MonitorScreen() {
   }
   return (
     <div className={"monitor-page" + (full ? " tv-mode" : "")}>
-      <header className="site-header">
-        <div className="container header-inner">
-          <Brand />
-          <h1 className="monitor-welcome">Wilujeng Sumping di BPS Kota Tasikmalaya</h1>
-          <div className="header-actions">
-            <Clock withDate />
-            <ThemeButton />
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label={full ? "Keluar layar penuh" : "Layar penuh"}
-              onClick={() => {
-                if (!full && !soundRef.current) toggleSound();
-                (full
-                  ? document.exitFullscreen()
-                  : document.documentElement.requestFullscreen()
-                ).catch(() =>
-                  setSoundError(
-                    "Layar penuh belum tersedia pada peramban ini.",
-                  ),
-                );
-              }}
-            >
-              {full ? <Shrink size={18} /> : <Expand size={18} />}
-            </button>
+      <header className="monitor-header">
+        <div className="monitor-header-inner">
+          <div className="monitor-identity">
+            <Brand />
+            <WbkLogo />
+          </div>
+          <h1 className="monitor-welcome">
+            Wilujeng Sumping di BPS Kota Tasikmalaya
+          </h1>
+          <div className="monitor-header-end">
+            <ServiceBadges withWbk={false} />
+            <div className="header-actions">
+              <ThemeButton />
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={full ? "Keluar layar penuh" : "Layar penuh"}
+                onClick={() => {
+                  if (!full && !soundRef.current) toggleSound();
+                  (full
+                    ? document.exitFullscreen()
+                    : document.documentElement.requestFullscreen()
+                  ).catch(() =>
+                    setSoundError(
+                      "Layar penuh belum tersedia pada peramban ini.",
+                    ),
+                  );
+                }}
+              >
+                {full ? <Shrink size={18} /> : <Expand size={18} />}
+              </button>
+            </div>
           </div>
         </div>
       </header>
-      <main id="utama" className="container monitor-main">
+      <main id="utama" className="monitor-main">
         {query.error && (
           <Notice>Monitor sedang menyambungkan ulang ke server.</Notice>
         )}
@@ -288,43 +302,61 @@ export function MonitorScreen() {
               </div>
             </section>
             <div className="monitor-sidebar">
-            <section className="call-card" aria-live="polite">
-              <div className="call-heading">
-                <BellRing size={20} />{" "}
-                {shown && !active ? "Panggilan terakhir" : "Nomor panggilan"}
-              </div>
-              {shown && (
-                <motion.div
-                  key={shown.day + "/" + version}
-                  className="call-number"
-                  initial={{ opacity: 0.6, y: 5 }}
-                  animate={{ opacity: 1, y: 0 }}
-                >
-                  {code(shown.number)}
-                </motion.div>
-              )}
-              <h2>
-                {shown?.serviceName ??
-                  (query.isPending ? "Memuat antrean" : "Menunggu panggilan")}
-              </h2>
-              {active ? (
-                <p>Silakan menuju meja pelayanan.</p>
-              ) : (
-                shown?.calledAt && (
+              <section
+                className="monitor-date-card"
+                aria-label="Tanggal dan waktu Jakarta"
+              >
+                <Clock withDate />
+              </section>
+              <section className="call-card" aria-live="polite">
+                <div className="call-heading">
+                  <BellRing size={18} aria-hidden="true" />
+                  {shown && !active ? "Panggilan terakhir" : "Nomor panggilan"}
+                </div>
+                {shown && (
+                  <motion.div
+                    key={shown.day + "/" + version}
+                    className="call-number"
+                    initial={{ opacity: 0.6, y: 5 }}
+                    animate={{ opacity: 1, y: 0 }}
+                  >
+                    {code(shown.number)}
+                  </motion.div>
+                )}
+                {!shown && (
+                  <h2>
+                    {query.isPending ? "Memuat antrean" : "Menunggu panggilan"}
+                  </h2>
+                )}
+              </section>
+              <section className="officer-card" aria-label="Petugas pelayanan">
+                <div className="officer-photo-area">
+                  {shown?.photoId ? (
+                    <Image
+                      className="officer-portrait"
+                      src={"/api/officer-photo?id=" + shown.photoId}
+                      alt={"Foto " + shown.officerName}
+                      width={240}
+                      height={320}
+                      unoptimized
+                    />
+                  ) : (
+                    <div
+                      className="officer-portrait empty-portrait"
+                      aria-hidden="true"
+                    >
+                      <UserRound />
+                    </div>
+                  )}
+                </div>
+                <div className="officer-caption">
+                  <h2>Petugas pelayanan</h2>
                   <p>
-                    {dateLabel(shown.day)} · {shown.calledAt.slice(11, 16)} WIB
+                    {shown?.officerName ??
+                      (shown ? "Belum ditugaskan" : "Menunggu panggilan")}
                   </p>
-                )
-              )}
-            </section>
-            <section className="officer-card" aria-label="Petugas pelayanan">
-              {shown?.photoId ? (
-                <Image className="officer-portrait" src={"/api/officer-photo?id=" + shown.photoId}
-                  alt={"Foto " + shown.officerName} width={240} height={320} unoptimized />
-              ) : <div className="officer-portrait empty-portrait" aria-hidden="true"><UserRound /></div>}
-              <h2>Petugas pelayanan</h2>
-              <p>{shown?.officerName ?? (shown ? "Belum ditugaskan" : "Menunggu panggilan")}</p>
-            </section>
+                </div>
+              </section>
             </div>
           </div>
         </div>

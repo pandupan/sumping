@@ -1,85 +1,104 @@
 # Sumping
 
-Sentra Unit Mandiri Pelayanan Informasi Pengunjung BPS Kota Tasikmalaya. Dua komputer loket berbagi satu server dan satu antrean harian berdasarkan waktu Asia/Jakarta.
+Sumping (Sentra Unit Mandiri Pelayanan Informasi Pengunjung) mengelola kunjungan dan antrean di BPS Kota Tasikmalaya. Dua loket dapat menerbitkan tiket secara bersamaan. Admin memanggil pengunjung, sedangkan monitor ruang tunggu menampilkan nomor, nama, dan foto petugas.
 
-## Menjalankan di komputer server
+## Alur pelayanan
 
-Gunakan Node.js 24 dan nyalakan MySQL di XAMPP. Dari direktori proyek jalankan:
+1. Pengunjung membuka **Loket Mandiri**, memilih Buku Tamu, Buku Mitra, atau Pengaduan, lalu mengisi keperluan dan foto. Untuk Buku Mitra, sistem memeriksa NIK di master mitra.
+2. Server menyimpan kunjungan dan menerbitkan nomor seperti **A-001**. Nomor kembali ke awal setiap hari menurut waktu Jakarta. Server mengunci penghitung harian agar dua loket mendapatkan nomor berbeda.
+3. Tiket menyimpan penugasan petugas yang berlaku saat diterbitkan. Server mencetak tiket langsung ke Xprinter. Jika pengiriman gagal, tombol **Cetak kembali** memakai tiket yang sudah tersimpan.
+4. Pada **Panggil antrean**, admin dapat memanggil nomor berikutnya, mengulang panggilan, melewati, atau memanggil kembali nomor yang dilewati. Monitor memeriksa perubahan setiap detik. Aktifkan suara pada monitor untuk mendengar panggilan.
+5. Pada **Rekap kunjungan**, admin dapat memfilter periode, melihat waktu tunggu dan pelayanan, mengekspor CSV, serta mencetak laporan. Menu **Petugas pelayanan** mengatur nama dan foto 3:4 per layanan dan keperluan.
 
-```powershell
-npm ci
-npm run db:setup
-npm run build
-npm start
+## Arsitektur
+
+```mermaid
+flowchart LR
+    L[Browser loket] -->|Pendaftaran| S[Server Windows · Next.js]
+    A[Browser admin] -->|Penugasan dan panggilan| S
+    M[Browser monitor] -->|Baca panggilan aktif| S
+    S -->|Drizzle / mysql2| D[(MySQL · sumping)]
+    S -->|Data tamu dan mitra| B[(MySQL · Sabuta dan Sakumit)]
+    S --> F[Folder foto kunjungan]
+    S -->|Node.js dan Sharp| T[Tiket ESC/POS 24 titik]
+    T -->|Koffi · spooler Windows RAW| P[Xprinter XP-58]
 ```
 
-Setup membuat `.env` dengan secret acak jika belum ada, menjalankan migrasi Drizzle di database `sumping`, dan menyiapkan akun serta tiga layanan awal. Setup dapat dijalankan ulang. Bila kredensial XAMPP berbeda, salin `.env.example` menjadi `.env`, isi koneksi dan ganti `BETTER_AUTH_SECRET` dengan secret acak minimal 32 karakter sebelum setup.
-
-| Halaman | Alamat lokal |
+| Lokasi | Tanggung jawab |
 | --- | --- |
-| Beranda | http://localhost:3278 |
-| Loket mandiri | http://localhost:3278/loket |
-| Monitor antrean | http://localhost:3278/monitor |
-| Ruang admin | http://localhost:3278/admin |
+| `app/`, `components/` | Halaman Next.js dan antarmuka loket, admin, serta monitor. |
+| `app/api/` | Pendaftaran, autentikasi, layanan, panggilan, dan laporan. |
+| `lib/queue.ts`, `lib/print-queue.ts` | Transaksi penerbitan nomor, status pelayanan, dan pencegahan pengiriman cetak berulang. |
+| `lib/schema.ts`, `lib/legacy.ts`, `drizzle/` | Skema Sumping, pemetaan tabel lama, dan riwayat migrasi. |
+| `scripts/ticket-layout.mjs` | Tata letak tiket 384 titik, ukuran logo, teks, dan pengodean gambar untuk XP-58. |
+| `scripts/windows-printer.mjs` | Pengiriman satu pekerjaan cetak ke spooler Windows. |
+| `public/media/`, `public/audio/` | Logo, foto, font beserta lisensinya, dan rekaman panggilan yang digunakan aplikasi. |
 
-Akun admin awal menggunakan nama pengguna **admin** dan kata sandi **admin**. Pengunjung langsung membuka loket. Untuk pengembangan, jalankan `npm run dev` pada port 3278 ketika server produksi di port tersebut berhenti.
+Seluruh kode aplikasi dan pencetak menggunakan TypeScript atau JavaScript. Pencetakan berjalan di proses Node.js terpisah agar driver printer tidak menahan proses web. Windows harus dapat mengakses printer dengan akun yang menjalankan server.
 
-## Dua komputer loket dan kamera
+## Pemasangan di komputer server
 
-1. Di komputer server, jalankan `npm run start:lan` setelah build. Proses ini melayani HTTPS pada port 3443 dan mencetak alamat LAN. Server HTTP lokal dapat tetap berjalan. Kedua proses memakai database yang sama.
-2. Pada setiap komputer loket, impor **hanya** `certificates/rootCA.cer` dari komputer server ke **Trusted Root Certification Authorities** milik pengguna Windows. Simpan seluruh berkas kunci privat di komputer server. Sertifikat juga dapat dikelola oleh administrator TI.
-3. Buka alamat HTTPS yang tercetak dengan akhiran `/loket` di kedua komputer. Izinkan kamera pada Edge atau Chrome. Keduanya terhubung melalui LAN ke komputer server. Jika Windows memblokir port, izinkan TCP 3443 pada profil jaringan kantor sesuai konfigurasi TI.
-4. Pilih layanan, isi data, ambil foto, lalu tekan **Simpan dan cetak nomor**. Setelah tiket dikirim ke printer, loket membersihkan formulir dan kembali ke pilihan layanan. Jika kamera perangkat sedang tidak tersedia, formulir menerima foto dari perangkat.
+Siapkan **Windows, Node.js 24 dengan npm, MySQL/MariaDB** (misalnya XAMPP), serta driver Xprinter. Hubungkan XP-58 ke server atau pasang printer bersama sebagai antrean Windows pada server. Gunakan nama antrean seperti yang tampil di **Printers & scanners**.
 
-HTTPS menggunakan OpenSSL XAMPP untuk membuat sertifikat lokal dengan hostname dan alamat IP server. Jalankan ulang server HTTPS setelah IP berubah. Di komputer server sendiri, kamera juga berfungsi pada `http://localhost:3278`.
+1. Salin proyek ke server dan buka PowerShell di folder proyek. Jalankan perintah berikut pada instalasi baru.
 
-## Cetak thermal langsung
+   ```powershell
+   npm ci
+   Copy-Item .env.example .env
+   ```
 
-Tombol **Simpan dan cetak nomor** mengirim satu tiket langsung ke **Xprinter XP-58** yang terpasang pada komputer server Windows. Kedua loket menggunakan printer server tersebut, termasuk saat dibuka di Edge biasa. Server Windows memerlukan Python dengan Pillow (`python -m pip install Pillow`). Tiket dikirim sebagai gambar hitam-putih ESC/POS selebar 384 titik melalui spooler RAW. Gunakan `SUMPING_PYTHON` untuk menentukan lokasi Python jika diperlukan. Nama printer dapat disesuaikan melalui `SUMPING_PRINTER_NAME` di `.env`.
+2. Edit `.env` sebelum menjalankan setup. Untuk instalasi yang sudah berjalan, pertahankan file `.env` dan secret sesi yang ada.
 
-Bila pengiriman gagal, layar loket menyimpan nomor yang sudah terbit dan menyediakan **Cetak kembali**. Periksa kertas sebelum mengulangi pengiriman.
+   | Variabel | Isi |
+   | --- | --- |
+   | `DATABASE_URL` | Koneksi ke database Sumping, misalnya `mysql://user:password@127.0.0.1:3306/sumping`. |
+   | `LEGACY_DATABASE` | Database Sabuta/Sakumit yang sudah ada pada server MySQL yang sama. Bawaan `3278_sabuta`. |
+   | `GUEST_PHOTO_DIR`, `PARTNER_PHOTO_DIR` | Lokasi folder foto Sabuta dan Sakumit pada instalasi tersebut. Akun server perlu akses baca dan tulis. |
+   | `COMPLAINT_PHOTO_DIR` | Lokasi foto pengaduan. Bawaan `.data/pengaduan`. |
+   | `BETTER_AUTH_SECRET` | Setup mengganti nilai awal `GENERATE_ON_SETUP` dengan secret acak. Pertahankan nilai hasil setup. |
+   | `SUMPING_ADMIN_PASSWORD` | Isi dengan kata sandi pilihan pada instalasi pertama. Setup hanya menggunakannya saat membuat akun `admin`. Bawaan untuk pengembangan lokal adalah `admin`. |
+   | `SUMPING_PRINTER_NAME` | Nama antrean printer Windows. Bawaan `Xprinter XP-58`. |
+   | `BETTER_AUTH_URL` | Alamat web resmi bila memakai domain, misalnya `https://sumping.domain-kantor.id`. |
 
-## Pelayanan
+3. Siapkan database lama beserta tabel InnoDB `tamu`, `mitra`, dan `kunjungan_mitra`. Untuk komputer pengganti, pulihkan database lama dan salin folder foto yang sesuai. Setup membuat dan memigrasikan **database Sumping**. Akun MySQL saat setup memerlukan izin membuat database dan tabel. Saat aplikasi berjalan, akun memerlukan akses baca/tulis ke Sumping, baca ke master mitra, serta baca/tulis ke tabel kunjungan lama.
 
-- **Buku Tamu** mencatat identitas, pekerjaan, instansi, keperluan, dan foto seperti Sabuta. Konsultasi Statistik berada di pilihan keperluan.
-- **Buku Mitra** memeriksa NIK 16 digit pada master mitra Sakumit. Loket menampilkan konfirmasi identitas tersamar dan menyimpan kunjungan dengan `id_mitra`.
-- **Pengaduan** mencatat kontak pelapor, kategori, uraian, dan foto. Admin dapat membaca rincian pengaduan melalui kolom keperluan di rekap.
-- **Menu layanan** di admin mengatur nama, deskripsi, pilihan keperluan, dan keaktifan. Layanan baru menggunakan salah satu dari tiga jenis formulir. Rekap menyimpan nama layanan ketika tiket terbit.
-- **Panggilan antrean** langsung memulai pelayanan. Memanggil nomor berikutnya atau mengembalikan nomor yang dilewati menutup pelayanan sebelumnya dalam transaksi yang sama. Panggil ulang mengumumkan kembali nomor aktif dan mempertahankan waktu mulai. Lewati menyimpan waktu yang sudah berjalan.
-- **Monitor** menayangkan video profil BPS dari YouTube. Tekan **Aktifkan suara** sekali saat membuka layar. Saat panggilan, video mengecil dan rekaman nomor berbahasa Indonesia diputar dari server lokal. Volume kembali sesudah panggilan. Video YouTube membutuhkan internet.
-- **Rekap** menyediakan periode harian, Senin–Minggu, bulan kalender, triwulan, semester, dan keseluruhan. Pilih tanggal acuan untuk membuka periode lalu. Ekspor CSV dan cetak/simpan PDF mengikuti filter dan mencakup semua halaman. Nomor dimulai dari A-001 setiap hari. Tiket lama tetap tersedia di rekap.
+4. Jalankan migrasi, build, lalu server.
 
-## Database dan foto
+   ```powershell
+   npm run db:setup
+   npm run build
+   npm start
+   ```
 
-| Data | Tujuan bawaan |
-| --- | --- |
-| Tamu | `3278_sabuta.tamu` dan folder `sabuta/upload` |
-| Mitra | Baca `3278_sabuta.mitra`, tulis `3278_sabuta.kunjungan_mitra` dan folder `sakumit/upload` |
-| Nomor, panggilan, layanan, sesi admin, pengaduan | Database `sumping` |
-| Foto pengaduan | `.data/pengaduan` |
+   Buka [beranda](http://localhost:3000), [loket](http://localhost:3000/loket), [admin](http://localhost:3000/admin), atau [monitor](http://localhost:3000/monitor). Untuk pengembangan gunakan `npm run dev`. Kedua mode memakai port standar **3000**.
 
-Nama database lama dan direktori foto dapat diatur di `.env`. Database lama harus berada pada server MySQL yang sama dan menggunakan tabel InnoDB yang sudah ada. Akun aplikasi memerlukan akses baca ke master mitra serta akses tulis ke tabel kunjungan. Sumping menyimpan kunjungan dan tiket dalam satu transaksi, memakai penguncian per tanggal serta kunci permintaan untuk pengiriman ulang. Rekap antrean dimulai dari tiket yang diterbitkan Sumping.
+## Loket, admin, dan monitor di perangkat terpisah
 
-## Pemeriksaan
+Hanya komputer server yang menjalankan Node.js, mengakses database, dan mengirim tiket ke printer. Perangkat lain cukup memakai browser pada jaringan kantor.
+
+1. Pada server, jalankan `ipconfig` dan lihat alamat IPv4 adaptor jaringan kantor. Gunakan alamat tetap atau reservasi DHCP agar tautan perangkat tetap berlaku.
+2. Izinkan koneksi TCP masuk ke port **3000** dari jaringan kantor pada firewall server. Pastikan server tetap berjalan. Jika alamat server `192.168.1.20`, gunakan alamat berikut pada perangkat masing-masing.
+
+   | Perangkat | Contoh alamat |
+   | --- | --- |
+   | Komputer loket 1 dan 2 | `http://192.168.1.20:3000/loket` |
+   | Komputer petugas | `http://192.168.1.20:3000/admin` |
+   | Monitor ruang tunggu | `http://192.168.1.20:3000/monitor`. Pilih layar penuh dan aktifkan suara. |
+
+3. **Kamera langsung** berfungsi melalui `localhost` pada server atau HTTPS yang dipercaya browser. Loket dengan alamat IP melalui HTTP dapat memilih file foto. Untuk kamera langsung di loket terpisah, arahkan domain HTTPS melalui reverse proxy kantor ke server port 3000, teruskan nama host asli, dan isi `BETTER_AUTH_URL` dengan domain tersebut. Kelola sertifikat di reverse proxy.
+4. Lakukan satu kunjungan uji. Pastikan tiket keluar dari printer **server**, panggil nomornya di admin, lalu cocokkan nomor dan petugas pada monitor. Tayangan YouTube membutuhkan internet. Audio panggilan dan aset aplikasi tersedia dari server lokal.
+
+## Pemeriksaan pengembangan
 
 ```powershell
+npm run build
 npm run typecheck
 npm run lint
 npm test
 npm run test:flow
 ```
 
-Uji alur membutuhkan build produksi, MySQL XAMPP, dan Microsoft Edge. Uji membuat dua database sementara, menyalin struktur tiga tabel lama, lalu memakai data simulasi di sana. Database dan foto uji dibersihkan setelah selesai.
+Uji alur memakai Edge dan MySQL lokal. Pengujian membuat database sementara berdasarkan struktur tabel lama, menjalankan dua loket, dan memeriksa cetak, pengiriman ulang, admin, serta monitor. Data cetak uji ditangkap ke berkas sebelum mencapai printer fisik.
 
 
-## Tampilan pelayanan dan sumber
-
-Beranda menampilkan foto pegawai BPS Kota Tasikmalaya dan tiga tujuan pengunjung. Font Inter dan aset logo dilayani dari server lokal. Monitor menempatkan video 16:9 di kiri, nomor panggilan dan profil petugas di kanan. Tekan Esc untuk keluar dari layar penuh. Nomor A-001 hingga A-005 menggunakan rekaman OGG setelah bel.
-
-Kunjungan terdahulu dibaca langsung dari Sabuta dan Sakumit. Tabel publik memuat foto mini, nama, waktu, keperluan, serta pekerjaan dan instansi untuk tamu. NIK dan nomor telepon tidak dikirim oleh API riwayat.
-
-Admin membuka **Panggil antrean** terlebih dahulu. **Rekap kunjungan** berisi grafik, perbandingan periode, indikator waktu, distribusi layanan, instansi dan jam sibuk. Waktu tunggu dihitung dari daftar hingga panggilan pertama. Durasi pelayanan diukur dari panggilan sampai pergantian nomor. Jika pelayanan disela, hanya waktu aktif yang dijumlahkan. Setelah hari berganti, tiket terakhir yang dilayani otomatis masuk hitungan selesai. Bila waktu akhirnya tidak terukur, durasinya dikosongkan dan dikecualikan dari rerata.
-
-Di **Petugas pelayanan**, pilih layanan dan keperluan, lalu isi nama dan unggah foto. Foto dipotong ke rasio 3:4. Penugasan untuk **Lainnya** berlaku bagi keperluan isian bebas. Tiket menyimpan petugas saat diterbitkan sehingga pergantian penugasan hanya berlaku untuk kunjungan berikutnya.
-
-Logo BerAKHLAK dan #Bangga Melayani Bangsa pada tiket bersumber dari [koleksi logo Kemendikdasmen](https://gurupaudpnf.kemendikdasmen.go.id/logo).
+Pada layar penuh, monitor menampilkan jam WIB, tanggal, video, nomor panggilan, dan foto petugas. Tekan Esc untuk kembali ke kontrol monitor. Logo WBK bersumber dari [Pengadilan Negeri Tanjung Karang](https://pn-tanjungkarang.go.id/wbk.png).

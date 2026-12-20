@@ -78,7 +78,7 @@ async function main() {
             userId: "sumping-admin",
             accountId: "sumping-admin",
             providerId: "credential",
-            password: await hashPassword("admin"),
+            password: await hashPassword(process.env.SUMPING_ADMIN_PASSWORD || "admin"),
             createdAt: now,
             updatedAt: now,
           });

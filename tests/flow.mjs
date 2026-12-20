@@ -80,6 +80,7 @@ try {
   isolated.pathname = "/" + app;
   const env = {
     ...process.env,
+    SUMPING_ADMIN_PASSWORD: "admin",
     SUMPING_QA_PRINT_DIR: folder,
     SUMPING_PRINTER_NAME: "Xprinter XP-58",
     DATABASE_URL: isolated.href,
@@ -272,7 +273,7 @@ try {
   await admin.getByRole("link", { name: "Petugas pelayanan" }).click();
   await admin.getByRole("button", { name: "Atur petugas untuk Konsultasi Statistik", exact: true }).click();
   await admin.getByLabel("Nama petugas").fill("Petugas Simulasi");
-  await admin.getByLabel("Foto petugas").setInputFiles("public/media/bps-mark.webp");
+  await admin.getByLabel("Foto petugas").setInputFiles("public/media/bps-tasikmalaya.webp");
   await admin.getByRole("button", { name: "Simpan petugas" }).click();
   await expect(admin.getByText("Petugas Simulasi", { exact: true })).toBeVisible();
   await admin.getByRole("link", { name: "Panggil antrean", exact: true }).click();
@@ -297,7 +298,11 @@ try {
   await expect(monitor.locator(".tv-mode")).toBeVisible();
   assert.equal(await background(monitor, ".call-card"), lightCard);
   assert.equal(await background(monitor, ".tv-mode"), "rgb(255, 255, 255)");
-  await expect(monitor.locator(".site-header .clock")).toBeVisible();
+  await expect(monitor.locator(".monitor-header img")).toHaveCount(4);
+  await expect(monitor.locator(".monitor-welcome")).toBeVisible();
+  await expect(monitor.locator(".monitor-header .header-actions")).toBeHidden();
+  await expect(monitor.locator(".monitor-date-card .clock")).toBeVisible();
+  await expect(monitor.locator(".call-card .clock")).toHaveCount(0);
   const box = await monitor.locator(".video-frame").boundingBox();
   assert.ok(Math.abs(box.width / box.height - 16 / 9) < 0.02);
   await screenshot(monitor, "monitor-penuh");

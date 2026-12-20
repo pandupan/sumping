@@ -5,7 +5,11 @@ import { hostname, networkInterfaces } from "node:os";
 import { db } from "./db";
 import { user, session, account, verification } from "./schema";
 
+const configuredUrl = process.env.BETTER_AUTH_URL
+  ? new URL(process.env.BETTER_AUTH_URL)
+  : null;
 const hosts = [
+  ...(configuredUrl ? [configuredUrl.hostname] : []),
   "localhost",
   "127.0.0.1",
   hostname(),
@@ -21,7 +25,7 @@ export const auth = betterAuth({
   baseURL: {
     allowedHosts,
     protocol: "auto",
-    fallback: process.env.BETTER_AUTH_URL || "http://localhost:3278",
+    fallback: process.env.BETTER_AUTH_URL || "http://localhost:3000",
   },
   database: drizzleAdapter(db, {
     provider: "mysql",
