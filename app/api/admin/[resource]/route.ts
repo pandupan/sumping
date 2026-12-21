@@ -6,7 +6,7 @@ import { assignments, services } from "@/lib/schema";
 import { adminSession } from "@/lib/auth";
 import { actionInput, serviceInput } from "@/lib/domain";
 import { HttpError, jsonBody, respond } from "@/lib/http";
-import { changeQueue, queueState } from "@/lib/queue";
+import { changeQueue, queueState, resetToday } from "@/lib/queue";
 import { report, exportReport, reportParams } from "@/lib/report";
 
 type Context = { params: Promise<{ resource: string }> };
@@ -40,6 +40,15 @@ export const POST = (req: Request, ctx: Context) =>
       body = await jsonBody(req);
     if (resource === "officers") return saveAssignment(body);
     if (resource === "queue") return changeQueue(actionInput.parse(body));
+    if (resource === "reset") {
+      const data = z
+        .object({
+          day: z.iso.date(),
+          confirm: z.literal("reset-hari-ini"),
+        })
+        .parse(body);
+      return resetToday(data.day);
+    }
     if (resource === "services") {
       const data = serviceInput.parse(body);
       if (body.id !== undefined) {
@@ -56,8 +65,14 @@ export const POST = (req: Request, ctx: Context) =>
           );
         await db.transaction(async (tx) => {
           await tx.update(services).set(data).where(eq(services.id, id));
-          await tx.delete(assignments).where(and(eq(assignments.serviceId, id),
-            notInArray(assignments.purpose, [...data.purposes, "Lainnya"])));
+          await tx
+            .delete(assignments)
+            .where(
+              and(
+                eq(assignments.serviceId, id),
+                notInArray(assignments.purpose, [...data.purposes, "Lainnya"]),
+              ),
+            );
         });
       } else await db.insert(services).values(data);
       return { ok: true };

@@ -21,7 +21,7 @@ export async function printIssuedTicket(requestKey: string, retry = false) {
       .where(match)
       .for("update");
     if (!ticket) throw new HttpError(404, "Tiket tidak ditemukan.");
-    if (ticket.state === "submitted") return true;
+    if (ticket.state === "submitted" && !retry) return true;
     if (!claim.affectedRows && !retry) return false;
     try {
       await dispatchTicket(ticket);

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
+import Image from "next/image";
 import {
   ArrowLeft,
   BookOpen,
@@ -23,8 +24,16 @@ import {
   occupations,
   type Receipt,
   type Service,
+  ticketTime,
+  type Kind,
   type VisitResult,
 } from "@/lib/domain";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "./ui/dialog";
 
 export const serviceIcons = {
   guest: BookOpen,
@@ -333,18 +342,13 @@ function TicketResult({
   data: TicketStatus;
   done: () => void;
 }) {
-  const retry = useMutation({
+  const print = useMutation({
     mutationFn: () =>
       request<{ submitted: boolean }>("/api/visits/print", {
         requestKey: data.requestKey,
       }),
   });
-  const submitted = data.queued && (data.submitted || retry.data?.submitted);
-  useEffect(() => {
-    if (!submitted) return;
-    const timer = setTimeout(done, 2500);
-    return () => clearTimeout(timer);
-  }, [submitted, done]);
+  const submitted = data.queued && (data.submitted || print.data?.submitted);
   if (!data.queued) {
     return (
       <section className="ticket-result" aria-live="polite">
@@ -361,49 +365,123 @@ function TicketResult({
     );
   }
   return (
-    <section className="ticket-result" aria-live="polite">
-      <h1>Nomor antrean {code(data.number)}</h1>
-      {submitted ? (
-        <p>Tiket sudah dikirim ke printer loket.</p>
-      ) : (
-        <>
-          <Notice>
-            {retry.error?.message ??
-              "Kunjungan sudah tersimpan. Periksa printer dan kertas. Jika tiket belum keluar, cetak kembali nomor ini."}
-          </Notice>
-          <div className="ticket-actions">
-            <button
-              className="btn btn-primary"
-              disabled={retry.isPending}
-              onClick={() => retry.mutate()}
-            >
-              <Printer size={17} />{" "}
-              {retry.isPending ? "Mengirim…" : "Cetak kembali"}
-            </button>
-            <button
-              className="btn btn-outline"
-              disabled={retry.isPending}
-              onClick={done}
-            >
-              Kembali ke layanan
-            </button>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) done();
+      }}
+    >
+      <DialogContent className="ticket-dialog">
+        <div className="ticket-dialog-heading">
+          <DialogTitle>Nomor antrean {code(data.number)}</DialogTitle>
+          <DialogDescription>
+            Periksa tiket, lalu pilih Print untuk mengirimnya ke printer loket.
+          </DialogDescription>
+        </div>
+        <section
+          className="ticket-preview"
+          aria-label="Pratinjau tiket antrean"
+        >
+          <div className="ticket-logos">
+            <Image
+              src="/media/bps-tasikmalaya.webp"
+              alt="Badan Pusat Statistik Kota Tasikmalaya"
+              width={200}
+              height={38}
+              unoptimized
+            />
+            <Image
+              src="/media/berakhlak.webp"
+              alt="BerAKHLAK"
+              width={100}
+              height={37}
+              unoptimized
+            />
+            <Image
+              src="/media/bangga-melayani-bangsa.webp"
+              alt="Bangga Melayani Bangsa"
+              width={85}
+              height={37}
+              unoptimized
+            />
           </div>
-        </>
-      )}
-    </section>
+          <hr />
+          <h2>Nomor antrean Anda</h2>
+          <strong>{code(data.number)}</strong>
+          <time>{ticketTime(data.createdAt)}</time>
+          <p className="ticket-preview-officer">
+            Petugas pelayanan
+            <b>{data.officerName ?? "Belum ditugaskan"}</b>
+          </p>
+          <hr />
+          <p className="ticket-preview-motto">
+            PELAYANAN PUBLIK PRIMA!
+            <br />
+            BERSIH DALAM MELAYANI!
+            <br />
+            BEBAS PUNGUTAN!
+          </p>
+        </section>
+        {print.error ? (
+          <Notice>
+            {print.error.message}. Periksa printer dan kertas, lalu coba Print
+            lagi.
+          </Notice>
+        ) : (
+          <p className="ticket-print-status" role="status">
+            {submitted
+              ? "Tiket sudah dikirim. Tekan Print lagi jika memerlukan salinan kedua."
+              : print.data?.submitted === false
+                ? "Printer belum menerima tiket. Periksa printer dan kertas, lalu tekan Print lagi."
+                : "Tiket siap dicetak."}
+          </p>
+        )}
+        <div className="ticket-dialog-actions">
+          <button
+            className="btn btn-primary"
+            disabled={print.isPending}
+            onClick={() => print.mutate()}
+          >
+            <Printer size={17} />
+            {print.isPending ? "Mengirim…" : submitted ? "Print lagi" : "Print"}
+          </button>
+          <button
+            className="btn btn-outline"
+            disabled={print.isPending}
+            onClick={done}
+          >
+            Selesai
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
-export function Loket() {
+export function Loket({ initialKind }: { initialKind?: Kind } = {}) {
   const [service, setService] = useState<Service | null>(null),
+    [showMenu, setShowMenu] = useState(!initialKind),
     [ticket, setTicket] = useState<TicketStatus | null>(null);
   const list = useQuery({
     queryKey: ["services"],
     queryFn: () => request<Service[]>("/api/services"),
     refetchInterval: 10000,
   });
+  const selectedService =
+    service ??
+    (!showMenu && initialKind
+      ? (list.data?.find((item) => item.kind === initialKind) ?? null)
+      : null);
   const reset = () => {
     setTicket(null);
     setService(null);
+    setShowMenu(true);
+    void list.refetch();
+    window.scrollTo(0, 0);
+  };
+  const finishTicket = () => {
+    setTicket(null);
+    setService(list.data?.find((item) => item.kind === "guest") ?? null);
+    setShowMenu(false);
     void list.refetch();
     window.scrollTo(0, 0);
   };
@@ -412,15 +490,14 @@ export function Loket() {
       <Header />
       <main id="utama" className="container workspace">
         {ticket ? (
-          <TicketResult data={ticket} done={reset} />
-        ) : service ? (
+          <TicketResult data={ticket} done={finishTicket} />
+        ) : selectedService ? (
           <VisitForm
-            key={service.id}
-            service={service}
+            key={selectedService.id}
+            service={selectedService}
             back={reset}
             issued={(t) => {
               setTicket(t);
-              setService(null);
               window.scrollTo(0, 0);
             }}
           />

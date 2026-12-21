@@ -838,10 +838,6 @@ input[type="checkbox"] {
 .camera-empty {
   height: 100%;
 }
-.choose-file {
-  width: 100%;
-  margin-top: 5px;
-}
 .photo-ok {
   justify-content: center;
   color: var(--teal);

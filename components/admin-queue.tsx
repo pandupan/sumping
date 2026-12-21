@@ -19,6 +19,7 @@ import {
   RotateCw,
   SkipForward,
   Ticket,
+  Trash2,
   Users,
 } from "lucide-react";
 import { request } from "@/lib/client";
@@ -233,6 +234,19 @@ export function QueueView() {
       await client.invalidateQueries({ queryKey: ["admin"] });
     },
   });
+  const reset = useMutation({
+    mutationFn: (day: string) =>
+      request<{ day: string; deletedTickets: number }>("/api/admin/reset", {
+        day,
+        confirm: "reset-hari-ini",
+      }),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["admin"] }),
+        client.invalidateQueries({ queryKey: ["history"] }),
+      ]);
+    },
+  });
   const data = queue.data,
     act = (action: string, ticketId: number) => {
       if (data)
@@ -261,7 +275,26 @@ export function QueueView() {
           <h1>Panggil antrean</h1>
           <p>{dateLabel(data.day, true)}</p>
         </div>
+        <button
+          className="btn btn-outline reset-day"
+          disabled={reset.isPending || queue.isError}
+          onClick={() => {
+            const confirmed = window.confirm(
+              "Reset semua data pelayanan Sumping hari ini? Tiket, kunjungan mitra, pengaduan, serta entri Buku Tamu yang terkait akan dihapus. Tindakan ini tidak dapat dibatalkan.",
+            );
+            if (confirmed) reset.mutate(data.day);
+          }}
+        >
+          <Trash2 size={16} />
+          {reset.isPending ? "Mereset data…" : "Reset data hari ini"}
+        </button>
       </div>
+      {reset.error && <Notice>{reset.error.message}</Notice>}
+      {reset.isSuccess && (
+        <p className="reset-success" role="status">
+          Data Sumping tanggal {dateLabel(reset.data.day)} berhasil direset.
+        </p>
+      )}
       {queue.error && (
         <Notice retry={() => queue.refetch()}>
           Pembaruan antrean terhenti. Periksa koneksi.

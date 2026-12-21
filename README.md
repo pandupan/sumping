@@ -1,13 +1,13 @@
 # Sumping
 
-Sumping (Sentra Unit Mandiri Pelayanan Informasi Pengunjung) mengelola kunjungan dan antrean di BPS Kota Tasikmalaya. Dua loket dapat menerbitkan tiket secara bersamaan. Admin memanggil pengunjung, sedangkan monitor ruang tunggu menampilkan nomor, nama, dan foto petugas.
+Sumping (Sentra Unit Mandiri Pelayanan Informasi Pengunjung) mengelola kunjungan dan antrean di BPS Kota Tasikmalaya. Beranda berisi satu hero tanpa foto dan langsung membuka formulir Buku Tamu. Footer memakai tema putih. Dua loket dapat menerbitkan tiket secara bersamaan. Admin memanggil pengunjung, sedangkan monitor ruang tunggu menampilkan nomor, nama, dan foto petugas.
 
 ## Alur pelayanan
 
 1. Pengunjung membuka **Loket Mandiri**, memilih Buku Tamu, Buku Mitra, atau Pengaduan, lalu mengisi keperluan dan foto. Untuk Buku Mitra, sistem memeriksa NIK di master mitra.
 2. Server menerbitkan nomor seperti **A-001** hanya untuk Buku Tamu dan Pengaduan. Kunjungan Buku Mitra disimpan di database Sumping tanpa tiket antrean.
-3. Tiket menyimpan penugasan petugas yang berlaku saat diterbitkan. Server mencetak tiket langsung ke Xprinter. Jika pengiriman gagal, tombol **Cetak kembali** memakai tiket yang sudah tersimpan.
-4. Pada **Panggil antrean**, admin dapat memanggil nomor berikutnya, mengulang panggilan, melewati, memanggil kembali nomor yang dilewati, atau menyelesaikan pelayanan aktif. Penyelesaian menyimpan durasi langsung, termasuk saat belum ada nomor berikutnya. Monitor memeriksa perubahan setiap detik. Aktifkan suara pada monitor untuk mendengar panggilan.
+3. Setelah tiket diterbitkan, loket menampilkan pratinjau dalam dialog. Petugas menekan **Print** untuk mengirim tiket ke Xprinter. Dialog tetap terbuka agar tiket dapat dicetak lagi, lalu **Selesai** kembali ke formulir Buku Tamu.
+4. Pada **Panggil antrean**, admin dapat memanggil nomor berikutnya, mengulang panggilan, melewati, memanggil kembali nomor yang dilewati, atau menyelesaikan pelayanan aktif. Penyelesaian menyimpan durasi langsung, termasuk saat belum ada nomor berikutnya. Tombol **Reset data hari ini** meminta konfirmasi, lalu menghapus tiket dan kunjungan Sumping hari ini beserta input serta foto terkait. Entri database lama yang tidak terhubung ke tiket Sumping tetap ada. Monitor memeriksa perubahan setiap detik. Aktifkan suara pada monitor untuk mendengar panggilan.
 5. Pada **Rekap kunjungan**, admin dapat memfilter periode, melihat waktu tunggu dan pelayanan antrean, mengekspor CSV, serta mencetak laporan. Kunjungan Buku Mitra tanpa antrean terlihat pada riwayat Buku Mitra di loket. Menu **Petugas pelayanan** hanya mengatur layanan yang menggunakan antrean, yaitu Buku Tamu dan Pengaduan.
 
 ## Arsitektur
@@ -86,7 +86,7 @@ Hanya komputer server yang menjalankan Node.js, mengakses database, dan mengirim
    | Komputer petugas       | `http://192.168.1.20:3000/admin`                                          |
    | Monitor ruang tunggu   | `http://192.168.1.20:3000/monitor`. Pilih layar penuh dan aktifkan suara. |
 
-3. **Kamera langsung** berfungsi melalui `localhost` pada server atau HTTPS yang dipercaya browser. Loket dengan alamat IP melalui HTTP dapat memilih file foto. Untuk kamera langsung di loket terpisah, arahkan domain HTTPS melalui reverse proxy kantor ke server port 3000, teruskan nama host asli, dan isi `BETTER_AUTH_URL` dengan domain tersebut. Kelola sertifikat di reverse proxy.
+3. **Kamera langsung** berfungsi melalui `localhost` pada server atau HTTPS yang dipercaya browser. Loket pada perangkat lain memerlukan HTTPS agar dapat mengambil foto. Arahkan domain HTTPS melalui reverse proxy kantor ke server port 3000, teruskan nama host asli, dan isi `BETTER_AUTH_URL` dengan domain tersebut. Kelola sertifikat di reverse proxy. Loket hanya menerima foto yang diambil langsung lewat kamera.
 4. Lakukan satu kunjungan uji. Pastikan tiket keluar dari printer **server**, panggil nomornya di admin, lalu cocokkan nomor dan petugas pada monitor. Tayangan YouTube membutuhkan internet. Audio panggilan dan aset aplikasi tersedia dari server lokal.
 
 ## Pemeriksaan pengembangan

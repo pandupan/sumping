@@ -4,8 +4,10 @@ import {
   count,
   desc,
   eq,
+  gte,
   inArray,
   isNotNull,
+  lt,
   lte,
   sql,
 } from "drizzle-orm";
@@ -23,7 +25,11 @@ import {
   services,
   tickets,
 } from "./schema";
-import { guests, partners } from "./legacy";
+import {
+  guests,
+  partnerVisits as legacyPartnerVisits,
+  partners,
+} from "./legacy";
 import {
   actionInput,
   today,
@@ -387,6 +393,133 @@ export async function queueState() {
 }
 export type QueueState = Awaited<ReturnType<typeof queueState>>;
 export type MonitorState = Awaited<ReturnType<typeof monitorState>>;
+
+function storedPhoto(root: string, filename: string) {
+  if (!/^[\w.-]+\.(png|jpe?g|webp)$/i.test(filename)) return null;
+  const directory = path.resolve(root);
+  const file = path.resolve(directory, filename);
+  return file.startsWith(directory + path.sep) ? file : null;
+}
+
+export async function resetToday(requestedDay: string) {
+  const day = today();
+  if (requestedDay !== day)
+    throw new HttpError(409, "Hari pelayanan berganti. Muat ulang halaman.");
+
+  const result = await db.transaction(async (tx) => {
+    await lockDay(tx, day);
+    if (!wibNow().startsWith(day))
+      throw new HttpError(409, "Hari pelayanan berganti. Muat ulang halaman.");
+
+    const currentTickets = await tx
+      .select({ kind: tickets.kind, visitId: tickets.visitId })
+      .from(tickets)
+      .where(eq(tickets.day, day))
+      .for("update");
+    const guestIds = currentTickets
+      .filter((ticket) => ticket.kind === "guest" && ticket.visitId !== null)
+      .map((ticket) => ticket.visitId!);
+    const complaintIds = currentTickets
+      .filter(
+        (ticket) => ticket.kind === "complaint" && ticket.visitId !== null,
+      )
+      .map((ticket) => ticket.visitId!);
+    const legacyPartnerIds = currentTickets
+      .filter((ticket) => ticket.kind === "partner" && ticket.visitId !== null)
+      .map((ticket) => ticket.visitId!);
+    const tomorrow = new Date(Date.parse(day + "T00:00:00Z") + 86400000)
+      .toISOString()
+      .slice(0, 10);
+
+    const [
+      guestRecords,
+      complaintRecords,
+      legacyPartnerRecords,
+      partnerRecords,
+    ] = await Promise.all([
+      guestIds.length
+        ? tx
+            .select({ photo: guests.photo })
+            .from(guests)
+            .where(inArray(guests.id, guestIds))
+        : [],
+      complaintIds.length
+        ? tx
+            .select({ photo: complaints.photo })
+            .from(complaints)
+            .where(inArray(complaints.id, complaintIds))
+        : [],
+      legacyPartnerIds.length
+        ? tx
+            .select({ photo: legacyPartnerVisits.photo })
+            .from(legacyPartnerVisits)
+            .where(inArray(legacyPartnerVisits.id, legacyPartnerIds))
+        : [],
+      tx
+        .select({ photo: partnerVisitRecords.photo })
+        .from(partnerVisitRecords)
+        .where(
+          and(
+            gte(partnerVisitRecords.createdAt, day + " 00:00:00"),
+            lt(partnerVisitRecords.createdAt, tomorrow + " 00:00:00"),
+          ),
+        )
+        .for("update"),
+    ]);
+
+    const photos = [
+      ...guestRecords.map((record) =>
+        storedPhoto(
+          process.env.GUEST_PHOTO_DIR ||
+            "C:/xampp/htdocs/aplikasi-antrian-berbasis-web-master/sabuta/upload",
+          record.photo,
+        ),
+      ),
+      ...complaintRecords.map((record) =>
+        storedPhoto(
+          process.env.COMPLAINT_PHOTO_DIR || ".data/pengaduan",
+          record.photo,
+        ),
+      ),
+      ...legacyPartnerRecords.map((record) =>
+        storedPhoto(
+          process.env.PARTNER_PHOTO_DIR ||
+            "C:/xampp/htdocs/aplikasi-antrian-berbasis-web-master/sakumit/upload",
+          record.photo,
+        ),
+      ),
+      ...partnerRecords.map((record) =>
+        storedPhoto(
+          process.env.SUMPING_PARTNER_PHOTO_DIR || ".data/mitra",
+          record.photo,
+        ),
+      ),
+    ].filter((file): file is string => file !== null);
+
+    if (guestIds.length)
+      await tx.delete(guests).where(inArray(guests.id, guestIds));
+    if (complaintIds.length)
+      await tx.delete(complaints).where(inArray(complaints.id, complaintIds));
+    if (legacyPartnerIds.length)
+      await tx
+        .delete(legacyPartnerVisits)
+        .where(inArray(legacyPartnerVisits.id, legacyPartnerIds));
+    await tx
+      .delete(partnerVisitRecords)
+      .where(
+        and(
+          gte(partnerVisitRecords.createdAt, day + " 00:00:00"),
+          lt(partnerVisitRecords.createdAt, tomorrow + " 00:00:00"),
+        ),
+      );
+    await tx.delete(tickets).where(eq(tickets.day, day));
+    await tx.delete(days).where(eq(days.day, day));
+    return { day, photos, tickets: currentTickets.length };
+  });
+
+  await Promise.allSettled(result.photos.map((file) => unlink(file)));
+  return { day: result.day, deletedTickets: result.tickets };
+}
 
 async function closeService(
   tx: Transaction,

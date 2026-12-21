@@ -2,14 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import {
-  Camera,
-  CameraOff,
-  Check,
-  ImagePlus,
-  RefreshCw,
-  UserRound,
-} from "lucide-react";
+import { Camera, CameraOff, Check, RefreshCw, UserRound } from "lucide-react";
 import { Notice } from "./site";
 
 export function CameraField({
@@ -25,7 +18,6 @@ export function CameraField({
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const file = useRef<HTMLInputElement>(null);
   const stop = () => {
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
@@ -42,9 +34,7 @@ export function CameraField({
     setBusy(true);
     try {
       if (!navigator.mediaDevices?.getUserMedia)
-        throw new Error(
-          "Kamera memerlukan HTTPS atau localhost. Anda juga dapat memilih foto.",
-        );
+        throw new Error("Kamera memerlukan HTTPS atau localhost.");
       const feed = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: "user",
@@ -70,7 +60,7 @@ export function CameraField({
       setError(
         e instanceof Error && e.message.includes("HTTPS")
           ? e.message
-          : "Kamera belum dapat dibuka. Izinkan akses kamera atau pilih foto.",
+          : "Kamera belum dapat dibuka. Izinkan akses kamera pada peramban.",
       );
     } finally {
       if (mounted.current) setBusy(false);
@@ -92,24 +82,6 @@ export function CameraField({
     stop();
     setOpen(false);
     setError("");
-  }
-  async function upload(f?: File) {
-    if (!f) return;
-    if (
-      !["image/jpeg", "image/png", "image/webp"].includes(f.type) ||
-      f.size > 10_000_000
-    ) {
-      setError("Pilih gambar JPG, PNG, atau WebP di bawah 10 MB.");
-      return;
-    }
-    try {
-      const bitmap = await createImageBitmap(f);
-      capture(bitmap, bitmap.width, bitmap.height);
-      bitmap.close();
-    } catch {
-      setError("Gambar tidak dapat dibaca. Pilih foto lain.");
-    }
-    if (file.current) file.current.value = "";
   }
   return (
     <div className="camera-field">
@@ -171,22 +143,6 @@ export function CameraField({
           {busy ? "Membuka kamera…" : photo ? "Ambil ulang" : "Buka kamera"}
         </button>
       )}
-      <input
-        className="visually-hidden"
-        ref={file}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        aria-label="Pilih file foto"
-        tabIndex={-1}
-        onChange={(e) => upload(e.target.files?.[0])}
-      />
-      <button
-        type="button"
-        className="text-btn choose-file"
-        onClick={() => file.current?.click()}
-      >
-        <ImagePlus size={15} /> Pilih foto dari perangkat
-      </button>
       {photo && (
         <span className="photo-ok">
           <Check size={14} /> Foto siap digunakan

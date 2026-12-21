@@ -12,8 +12,12 @@ import {
   Clock3,
   LogIn,
   CircleUserRound,
+  Mail,
+  MapPin,
   Menu,
   Moon,
+  Phone,
+  Play,
   RotateCw,
   Sun,
   X,
@@ -149,7 +153,11 @@ export function Header() {
             <Link
               key={url}
               href={url}
-              aria-current={path === url ? "page" : undefined}
+              aria-current={
+                path === url || (url === "/loket" && path === "/buku-tamu")
+                  ? "page"
+                  : undefined
+              }
             >
               {label}
             </Link>
@@ -200,36 +208,131 @@ export function Header() {
   );
 }
 export function Footer() {
+  const links = [
+    ["ASEAN Stats", "https://www.aseanstats.org/"],
+    ["LPSE BPS", "https://lpse.bps.go.id/"],
+    ["Politeknik Statistika STIS", "https://www.stis.ac.id/"],
+    ["Pusdiklat BPS", "https://pusdiklat.bps.go.id/"],
+    ["JDIH BPS", "https://jdih.bps.go.id/"],
+  ];
   return (
     <footer className="site-footer">
-      <div className="container footer-grid">
-        <div>
-          <h2>Layanan</h2>
-          <Link href="/loket">Loket mandiri</Link>
-          <Link href="/monitor">Monitor antrean</Link>
-          <a href={profileUrl} target="_blank" rel="noreferrer">
-            PPID BPS Kota Tasikmalaya <ArrowUpRight size={13} />
+      <div className="container footer-main">
+        <section className="footer-contact" aria-labelledby="footer-bps">
+          <div className="footer-brand">
+            <Image src="/icon.png" alt="" width={58} height={58} />
+            <h2 id="footer-bps">BADAN PUSAT STATISTIK</h2>
+          </div>
+          <p className="footer-office">BPS Kota Tasikmalaya</p>
+          <address>
+            <span>
+              <MapPin size={18} />
+              Jl. Sukarindik No. 71, Tasikmalaya 46151, Jawa Barat
+            </span>
+            <a href="mailto:bps3278@bps.go.id">
+              <Mail size={18} /> bps3278@bps.go.id
+            </a>
+            <a href="tel:+62265346022">
+              <Phone size={18} /> +62 265 346022
+            </a>
+            <span className="footer-fax">Fax +62 265 346031</span>
+          </address>
+          <div className="footer-values" aria-label="Nilai dan komitmen BPS">
+            <Image
+              src="/media/berakhlak.webp"
+              alt="BerAKHLAK"
+              width={160}
+              height={59}
+            />
+            <Image
+              src="/media/bangga-melayani-bangsa.webp"
+              alt="Bangga Melayani Bangsa"
+              width={122}
+              height={54}
+            />
+            <Image src="/media/wbk.webp" alt="WBK" width={45} height={45} />
+          </div>
+          <a
+            className="footer-link-index"
+            href="https://tasikmalayakota.bps.go.id/id/tautan"
+          >
+            Manual · S&K · Daftar Tautan <ArrowUpRight size={15} />
           </a>
-        </div>
-        <div>
-          <h2>Media sosial</h2>
-          {[
-            ["Instagram", "https://www.instagram.com/tasikmalayakota_bps/"],
-            ["Facebook", "https://www.facebook.com/tasikmalayakota.bps/"],
-            ["YouTube", "https://www.youtube.com/@bpskotatasikmalaya3278"],
-          ].map(([name, url]) => (
-            <a key={name} href={url} target="_blank" rel="noreferrer">
-              {name} <ArrowUpRight size={13} />
+        </section>
+        <nav className="footer-links" aria-label="Tentang BPS">
+          <h2>Tentang Kami</h2>
+          <a
+            href="https://ppid.bps.go.id/app/konten/3278/Profil-BPS.html"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Profil BPS <ArrowUpRight size={14} />
+          </a>
+          <a href={profileUrl} target="_blank" rel="noreferrer">
+            PPID <ArrowUpRight size={14} />
+          </a>
+          <Link href="/loket">Loket Mandiri</Link>
+          <Link href="/monitor">Monitor Antrian</Link>
+        </nav>
+        <nav className="footer-links" aria-label="Tautan lainnya">
+          <h2>Tautan Lainnya</h2>
+          {links.map(([name, url]) => (
+            <a key={url} href={url} target="_blank" rel="noreferrer">
+              {name} <ArrowUpRight size={14} />
             </a>
           ))}
-        </div>
-        <Image
-          className="official-logo"
-          src="/media/bps-tasikmalaya.webp"
-          alt="Badan Pusat Statistik Kota Tasikmalaya"
-          width={200}
-          height={34}
-        />
+        </nav>
+      </div>
+      <div className="container footer-bottom">
+        <p>Hak Cipta © Badan Pusat Statistik</p>
+        <nav
+          className="footer-social"
+          aria-label="Media sosial BPS Kota Tasikmalaya"
+        >
+          <a
+            className="social-facebook"
+            href="https://www.facebook.com/925608780980127"
+            aria-label="Facebook BPS Kota Tasikmalaya"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <span
+              className="social-mark social-facebook-mark"
+              aria-hidden="true"
+            >
+              f
+            </span>
+          </a>
+          <a
+            className="social-instagram"
+            href="https://www.instagram.com/tasikmalayakota_bps/"
+            aria-label="Instagram BPS Kota Tasikmalaya"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <span className="social-mark" aria-hidden="true">
+              ◎
+            </span>
+          </a>
+          <a
+            className="social-x"
+            href="https://www.twitter.com/bps_statistics"
+            aria-label="X BPS"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <span aria-hidden="true">𝕏</span>
+          </a>
+          <a
+            className="social-youtube"
+            href="https://www.youtube.com/channel/UC8BOMS0s8nsmm7l5GSm0Erw"
+            aria-label="YouTube BPS Kota Tasikmalaya"
+            target="_blank"
+            rel="noreferrer"
+          >
+            <Play size={20} fill="currentColor" />
+          </a>
+        </nav>
       </div>
     </footer>
   );
