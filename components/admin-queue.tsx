@@ -197,6 +197,13 @@ function QueueControl({
             <RotateCw size={16} /> Panggil ulang
           </button>
           <button
+            className="btn btn-primary"
+            onClick={() => act("finish", current.id)}
+            disabled={busy}
+          >
+            <CircleCheck size={16} /> Selesaikan pelayanan
+          </button>
+          <button
             className="text-btn"
             onClick={() => act("skip", current.id)}
             disabled={busy}

@@ -23,6 +23,7 @@ import {
   occupations,
   type Receipt,
   type Service,
+  type VisitResult,
 } from "@/lib/domain";
 
 export const serviceIcons = {
@@ -87,7 +88,9 @@ function TextField({
     </label>
   );
 }
-type TicketStatus = Receipt & { submitted: boolean; requestKey: string };
+type TicketStatus =
+  | (Receipt & { queued: true; submitted: boolean; requestKey: string })
+  | { queued: false; requestKey: string };
 
 function VisitForm({
   service,
@@ -113,8 +116,8 @@ function VisitForm({
     onSuccess: (_, value) => setVerified(value),
   });
   const submit = useMutation({
-    mutationFn: (body: object) => request<Receipt & { submitted: boolean }>("/api/visits", body),
-    onSuccess: (ticket) => issued({ ...ticket, requestKey: key.current }),
+    mutationFn: (body: object) => request<VisitResult>("/api/visits", body),
+    onSuccess: (result) => issued({ ...result, requestKey: key.current }),
     onSettled: () => {
       submitting.current = false;
     },
@@ -296,10 +299,22 @@ function VisitForm({
             <CameraField photo={photo} setPhoto={setPhoto} />
           </aside>
           <div className="form-bottom">
-            <p>Nomor antrean terbit setelah data kunjungan tersimpan.</p>
+            <p>
+              {service.kind === "partner"
+                ? "Kunjungan mitra dicatat tanpa nomor antrean."
+                : "Nomor antrean terbit setelah data kunjungan tersimpan."}
+            </p>
             <button className="btn btn-primary" type="submit">
-              <Printer size={17} />
-              {submit.isPending ? "Menyimpan…" : "Simpan dan cetak nomor"}
+              {service.kind === "partner" ? (
+                <Check size={17} />
+              ) : (
+                <Printer size={17} />
+              )}
+              {submit.isPending
+                ? "Menyimpan…"
+                : service.kind === "partner"
+                  ? "Simpan kunjungan"
+                  : "Simpan dan cetak nomor"}
             </button>
           </div>
         </fieldset>
@@ -311,16 +326,40 @@ function VisitForm({
     </>
   );
 }
-function TicketResult({ data, done }: { data: TicketStatus; done: () => void }) {
+function TicketResult({
+  data,
+  done,
+}: {
+  data: TicketStatus;
+  done: () => void;
+}) {
   const retry = useMutation({
-    mutationFn: () => request<{ submitted: boolean }>("/api/visits/print", { requestKey: data.requestKey }),
+    mutationFn: () =>
+      request<{ submitted: boolean }>("/api/visits/print", {
+        requestKey: data.requestKey,
+      }),
   });
-  const submitted = data.submitted || retry.data?.submitted;
+  const submitted = data.queued && (data.submitted || retry.data?.submitted);
   useEffect(() => {
     if (!submitted) return;
     const timer = setTimeout(done, 2500);
     return () => clearTimeout(timer);
   }, [submitted, done]);
+  if (!data.queued) {
+    return (
+      <section className="ticket-result" aria-live="polite">
+        <h1>Kunjungan mitra berhasil dicatat</h1>
+        <p>
+          Data tersimpan di Sumping. Buku Mitra tidak memerlukan nomor antrean.
+        </p>
+        <div className="ticket-actions">
+          <button className="btn btn-primary" onClick={done}>
+            Selesai
+          </button>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="ticket-result" aria-live="polite">
       <h1>Nomor antrean {code(data.number)}</h1>
@@ -328,12 +367,26 @@ function TicketResult({ data, done }: { data: TicketStatus; done: () => void }) 
         <p>Tiket sudah dikirim ke printer loket.</p>
       ) : (
         <>
-          <Notice>{retry.error?.message ?? "Kunjungan sudah tersimpan. Periksa printer dan kertas. Jika tiket belum keluar, cetak kembali nomor ini."}</Notice>
+          <Notice>
+            {retry.error?.message ??
+              "Kunjungan sudah tersimpan. Periksa printer dan kertas. Jika tiket belum keluar, cetak kembali nomor ini."}
+          </Notice>
           <div className="ticket-actions">
-            <button className="btn btn-primary" disabled={retry.isPending} onClick={() => retry.mutate()}>
-              <Printer size={17} /> {retry.isPending ? "Mengirim…" : "Cetak kembali"}
+            <button
+              className="btn btn-primary"
+              disabled={retry.isPending}
+              onClick={() => retry.mutate()}
+            >
+              <Printer size={17} />{" "}
+              {retry.isPending ? "Mengirim…" : "Cetak kembali"}
             </button>
-            <button className="btn btn-outline" disabled={retry.isPending} onClick={done}>Kembali ke layanan</button>
+            <button
+              className="btn btn-outline"
+              disabled={retry.isPending}
+              onClick={done}
+            >
+              Kembali ke layanan
+            </button>
           </div>
         </>
       )}
@@ -380,7 +433,8 @@ export function Loket() {
                 </p>
                 <h1>Pilih layanan kunjungan</h1>
                 <p>
-                  Isi formulir dan ambil foto untuk mendapatkan nomor antrean.
+                  Isi formulir untuk mendaftar kunjungan. Nomor antrean
+                  diterbitkan untuk Buku Tamu dan Pengaduan.
                 </p>
               </div>
               <Clock withDate />

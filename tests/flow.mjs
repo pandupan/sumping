@@ -87,6 +87,7 @@ try {
     LEGACY_DATABASE: legacy,
     GUEST_PHOTO_DIR: path.join(folder, "guest"),
     PARTNER_PHOTO_DIR: path.join(folder, "partner"),
+    SUMPING_PARTNER_PHOTO_DIR: path.join(folder, "partner"),
     COMPLAINT_PHOTO_DIR: path.join(folder, "complaint"),
     BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
   };
@@ -110,7 +111,8 @@ try {
   server = spawn(
     process.execPath,
     [
-      "--import", "./tests/capture-printer.mjs",
+      "--import",
+      "./tests/capture-printer.mjs",
       "node_modules/next/dist/bin/next",
       "start",
       "-p",
@@ -197,7 +199,10 @@ try {
       .evaluate((el) => getComputedStyle(el).backgroundColor);
   const themeButton = (page) =>
     page.getByRole("button", { name: "Ganti tema terang atau gelap" });
-  assert.equal(await background(guest, ".destination-card:first-child"), "rgb(255, 255, 255)");
+  assert.equal(
+    await background(guest, ".destination-card:first-child"),
+    "rgb(255, 255, 255)",
+  );
   await guest.evaluate(() => document.fonts.load("500 16px Inter"));
   assert.equal(
     await guest.evaluate(() =>
@@ -268,18 +273,34 @@ try {
   ).toHaveCount(0);
   const signedIn = await adminCtx.newPage();
   await signedIn.goto("/");
-  await expect(signedIn.getByRole("link", { name: "Profil administrator" })).toBeVisible();
+  await expect(
+    signedIn.getByRole("link", { name: "Profil administrator" }),
+  ).toBeVisible();
   await signedIn.close();
   await admin.getByRole("link", { name: "Petugas pelayanan" }).click();
-  await admin.getByRole("button", { name: "Atur petugas untuk Konsultasi Statistik", exact: true }).click();
+  await admin
+    .getByRole("button", {
+      name: "Atur petugas untuk Konsultasi Statistik",
+      exact: true,
+    })
+    .click();
   await admin.getByLabel("Nama petugas").fill("Petugas Simulasi");
-  await admin.getByLabel("Foto petugas").setInputFiles("public/media/bps-tasikmalaya.webp");
+  await admin
+    .getByLabel("Foto petugas")
+    .setInputFiles("public/media/bps-tasikmalaya.webp");
   await admin.getByRole("button", { name: "Simpan petugas" }).click();
-  await expect(admin.getByText("Petugas Simulasi", { exact: true })).toBeVisible();
-  await admin.getByRole("link", { name: "Panggil antrean", exact: true }).click();
+  await expect(
+    admin.getByText("Petugas Simulasi", { exact: true }),
+  ).toBeVisible();
+  await admin
+    .getByRole("link", { name: "Panggil antrean", exact: true })
+    .click();
   const lightPanel = await background(admin, ".control-panel:visible");
   await themeButton(admin).click();
-  assert.notEqual(await background(admin, ".control-panel:visible"), lightPanel);
+  assert.notEqual(
+    await background(admin, ".control-panel:visible"),
+    lightPanel,
+  );
   await themeButton(admin).click();
   await expect(
     monitor.getByRole("heading", { name: "Menunggu panggilan" }),
@@ -360,45 +381,52 @@ try {
       (r) => r.url().endsWith("/api/visits") && r.request().method() === "POST",
     ),
   );
-  await Promise.all(
-    [guest, partner].map((p) =>
-      p.getByRole("button", { name: "Simpan dan cetak nomor" }).click(),
-    ),
-  );
-  const receipts = await Promise.all(
-    responses.map(async (p) => {
-      const r = await p,
-        data = await r.json();
-      assert.equal(r.status(), 200, JSON.stringify(data));
-      return data;
-    }),
-  );
-  assert.deepEqual(receipts.map((r) => r.number).sort(), [1, 2]);
-  assert.equal(receipts[0].day, receipts[1].day);
-  const [firstPage, secondPage] = receipts[0].number === 1 ? [guest, partner] : [partner, guest];
-  assert.equal(receipts.find((r) => r.number === 1).submitted, true);
-  assert.equal(receipts.find((r) => r.number === 2).submitted, false);
-  await expect(secondPage.getByRole("button", { name: "Cetak kembali" })).toBeVisible();
-  await secondPage.getByRole("button", { name: "Cetak kembali" }).click();
-  for (const page of [firstPage, secondPage]) {
-    await expect(page.getByRole("heading", { name: "Pilih layanan kunjungan" })).toBeVisible();
-    assert.equal(await page.evaluate(() => window.qaPrinted ?? 0), 0);
-  }
-  assert.equal(receipts[0].officerName, "Petugas Simulasi");
-  assert.equal(receipts[1].officerName, null);
+  await Promise.all([
+    guest.getByRole("button", { name: "Simpan dan cetak nomor" }).click(),
+    partner.getByRole("button", { name: "Simpan kunjungan" }).click(),
+  ]);
+  const [guestResponse, partnerResponse] = await Promise.all(responses);
+  const guestReceipt = await guestResponse.json();
+  const partnerResult = await partnerResponse.json();
+  assert.equal(guestResponse.status(), 200, JSON.stringify(guestReceipt));
+  assert.equal(partnerResponse.status(), 200, JSON.stringify(partnerResult));
+  assert.equal(guestReceipt.queued, true);
+  assert.equal(guestReceipt.number, 1);
+  assert.equal(guestReceipt.submitted, false);
+  assert.deepEqual(partnerResult, { queued: false });
+  await expect(
+    partner.getByRole("heading", { name: "Kunjungan mitra berhasil dicatat" }),
+  ).toBeVisible();
+  assert.equal(await partner.evaluate(() => window.qaPrinted ?? 0), 0);
+  await partner.getByRole("button", { name: "Selesai" }).click();
+  await expect(
+    partner.getByRole("heading", { name: "Pilih layanan kunjungan" }),
+  ).toBeVisible();
+  await guest.getByRole("button", { name: "Cetak kembali" }).click();
+  await expect(
+    guest.getByRole("heading", { name: "Pilih layanan kunjungan" }),
+  ).toBeVisible();
+  assert.equal(await guest.evaluate(() => window.qaPrinted ?? 0), 0);
+  assert.equal(guestReceipt.officerName, "Petugas Simulasi");
   assert.ok(existsSync(path.join(folder, "A-001.bin")));
-  assert.ok(existsSync(path.join(folder, "A-002.bin")));
   if (process.env.SUMPING_QA_SCREENSHOTS) {
-    await copyFile(path.join(folder, receipts[0].number === 1 ? "A-001.bin" : "A-002.bin"),
-      path.join(process.env.SUMPING_QA_SCREENSHOTS, "tiket.bin"));
+    await copyFile(
+      path.join(folder, "A-001.bin"),
+      path.join(process.env.SUMPING_QA_SCREENSHOTS, "tiket.bin"),
+    );
   }
   const payload = (await bodySent).postDataJSON();
   const reassign = await adminCtx.request.post("/api/admin/officers", {
-    data: { serviceId: payload.serviceId, purpose: payload.purpose, name: "Petugas Pengganti", removePhoto: true },
+    data: {
+      serviceId: payload.serviceId,
+      purpose: payload.purpose,
+      name: "Petugas Pengganti",
+      removePhoto: true,
+    },
   });
   assert.equal(reassign.status(), 200);
   const retry = await ctx1.request.post("/api/visits", { data: payload });
-  assert.deepEqual(await retry.json(), { ...receipts[0], submitted: true });
+  assert.deepEqual(await retry.json(), { ...guestReceipt, submitted: true });
   assert.equal(
     (await query("SELECT COUNT(*) n FROM " + quote(legacy) + ".tamu"))[0].n,
     1,
@@ -409,6 +437,11 @@ try {
         "SELECT COUNT(*) n FROM " + quote(legacy) + ".kunjungan_mitra",
       )
     )[0].n,
+    0,
+  );
+  assert.equal(
+    (await query("SELECT COUNT(*) n FROM " + quote(app) + ".partner_visit"))[0]
+      .n,
     1,
   );
   for (const sub of ["guest", "partner"])
@@ -455,18 +488,25 @@ try {
   await expect(partner.locator(".legacy-history tbody")).toContainText(
     "Mitra Simulasi",
   );
-  await admin.getByRole("button", { name: /Panggil berikutnya.*A-001/ }).click();
+  await admin
+    .getByRole("button", { name: /Panggil berikutnya.*A-001/ })
+    .click();
   await expect(monitor.locator(".call-number")).toHaveText("A-001");
   const queueNow = async () =>
     (await adminCtx.request.get("/api/admin/queue")).json();
-  const assignedNumber = "A-" + String(receipts[0].number).padStart(3, "0");
+  const assignedNumber = "A-" + String(guestReceipt.number).padStart(3, "0");
   async function checkOfficer() {
     const shown = await monitor.locator(".call-number").innerText();
     const assigned = shown === assignedNumber;
-    await expect(monitor.locator(".officer-card p")).toHaveText(assigned ? "Petugas Simulasi" : "Belum ditugaskan");
+    await expect(monitor.locator(".officer-card p")).toHaveText(
+      assigned ? "Petugas Simulasi" : "Belum ditugaskan",
+    );
     if (assigned) {
       await expect(monitor.locator("img.officer-portrait")).toBeVisible();
-      await monitor.waitForFunction(() => document.querySelector("img.officer-portrait")?.naturalHeight === 320);
+      await monitor.waitForFunction(
+        () =>
+          document.querySelector("img.officer-portrait")?.naturalHeight === 320,
+      );
     }
   }
   await checkOfficer();
@@ -516,10 +556,23 @@ try {
   );
   await expect(monitor.locator(".call-number")).toHaveText("A-001");
   assert.equal((await queueNow()).current, null);
+  const complaint = await ctx1.request.post("/api/visits", {
+    data: {
+      ...payload,
+      requestKey: randomUUID(),
+      kind: "complaint",
+      serviceId: 3,
+      purpose: "Pelayanan",
+      detail: "Pengaduan simulasi untuk uji alur.",
+    },
+  });
+  assert.equal((await complaint.json()).number, 2);
   await admin
     .getByRole("link", { name: "Panggil antrean", exact: true })
     .click();
-  await admin.getByRole("button", { name: /Panggil berikutnya.*A-002/ }).click();
+  await admin
+    .getByRole("button", { name: /Panggil berikutnya.*A-002/ })
+    .click();
   await expect(monitor.locator(".call-number")).toHaveText("A-002");
   await checkOfficer();
   await query(
@@ -535,18 +588,29 @@ try {
   assert.equal(restored.counts.done, 1);
   assert.equal(restored.current.id, first.current.id);
   assert.equal(restored.current.status, "serving");
-  const complaint = await ctx1.request.post("/api/visits", {
+  await admin.getByRole("button", { name: "Selesaikan pelayanan" }).click();
+  const finished = await queueNow();
+  assert.equal(finished.current, null);
+  assert.equal(finished.counts.done, 2);
+  const duration = await query(
+    "SELECT service_seconds FROM " + quote(app) + ".ticket WHERE id=?",
+    [first.current.id],
+  );
+  assert.notEqual(duration[0].service_seconds, null);
+  const finalComplaint = await ctx1.request.post("/api/visits", {
     data: {
       ...payload,
       requestKey: randomUUID(),
       kind: "complaint",
       serviceId: 3,
       purpose: "Pelayanan",
-      detail: "Pengaduan simulasi untuk uji alur.",
+      detail: "Pengaduan simulasi berikutnya.",
     },
   });
-  assert.equal((await complaint.json()).number, 3);
-  await admin.getByRole("button", { name: /Panggil berikutnya.*A-003/ }).click();
+  assert.equal((await finalComplaint.json()).number, 3);
+  await admin
+    .getByRole("button", { name: /Panggil berikutnya.*A-003/ })
+    .click();
   await expect(monitor.locator(".call-number")).toHaveText("A-003");
   const advanced = await queueNow();
   assert.equal(advanced.counts.done, 2);

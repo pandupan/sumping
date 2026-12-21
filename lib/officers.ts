@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { z } from "zod";
 import { db } from "./db";
@@ -28,7 +28,9 @@ export async function listAssignments(): Promise<Assignment[]> {
       hasPhoto: sql`${officers.portrait} IS NOT NULL`.mapWith(Boolean),
     })
     .from(assignments)
-    .innerJoin(officers, eq(officers.id, assignments.officerId));
+    .innerJoin(officers, eq(officers.id, assignments.officerId))
+    .innerJoin(services, eq(services.id, assignments.serviceId))
+    .where(ne(services.kind, "partner"));
 }
 
 export async function saveAssignment(body: unknown) {
@@ -54,7 +56,12 @@ export async function saveAssignment(body: unknown) {
       .from(services)
       .where(eq(services.id, data.serviceId))
       .for("update");
-    if (!service || ![...service.purposes, "Lainnya"].includes(data.purpose))
+    if (!service || service.kind === "partner")
+      throw new HttpError(
+        422,
+        "Penugasan petugas hanya untuk antrean Buku Tamu dan Pengaduan.",
+      );
+    if (![...service.purposes, "Lainnya"].includes(data.purpose))
       throw new HttpError(409, "Keperluan berubah. Muat ulang daftar layanan.");
     const match = and(
       eq(assignments.serviceId, data.serviceId),

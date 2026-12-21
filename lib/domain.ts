@@ -87,7 +87,7 @@ export const visitInput = z.discriminatedUnion("kind", [
 ]);
 export type Visit = z.output<typeof visitInput>;
 export const actionInput = z.object({
-  action: z.enum(["next", "recall", "skip", "restore"]),
+  action: z.enum(["next", "recall", "skip", "restore", "finish"]),
   ticketId: z.number().int().positive(),
   currentId: z.number().int().positive().nullish(),
   day: z.iso.date(),
@@ -162,11 +162,19 @@ export function periodBounds(period: Period, anchor: string) {
 }
 export function ticketTime(stamp: string) {
   const [day, time] = stamp.split(" ");
-  const weekday = new Intl.DateTimeFormat("id-ID", { weekday: "long", timeZone: "UTC" })
-    .format(new Date(day + "T12:00:00Z"));
+  const weekday = new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    timeZone: "UTC",
+  }).format(new Date(day + "T12:00:00Z"));
   return weekday + ", " + day.split("-").reverse().join("/") + " | " + time;
 }
-export type Assignment = { serviceId: number; purpose: string; officerId: number; name: string; hasPhoto: boolean };
+export type Assignment = {
+  serviceId: number;
+  purpose: string;
+  officerId: number;
+  name: string;
+  hasPhoto: boolean;
+};
 export type Receipt = {
   officerName: string | null;
   day: string;
@@ -174,3 +182,9 @@ export type Receipt = {
   serviceName: string;
   createdAt: string;
 };
+export type VisitRegistration =
+  | ({ queued: true } & Receipt)
+  | { queued: false };
+export type VisitResult =
+  | ({ queued: true; submitted: boolean } & Receipt)
+  | { queued: false };

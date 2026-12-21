@@ -14,9 +14,23 @@ import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { db } from "./db";
-import { assignments, complaints, days, officers, services, tickets } from "./schema";
-import { guests, partners, partnerVisits } from "./legacy";
-import { actionInput, today, wibNow, type Receipt, type Visit } from "./domain";
+import {
+  assignments,
+  complaints,
+  days,
+  officers,
+  partnerVisits as partnerVisitRecords,
+  services,
+  tickets,
+} from "./schema";
+import { guests, partners } from "./legacy";
+import {
+  actionInput,
+  today,
+  wibNow,
+  type Visit,
+  type VisitRegistration,
+} from "./domain";
 import { HttpError } from "./http";
 import type { z } from "zod";
 
@@ -86,7 +100,7 @@ async function savePhoto(visit: Visit) {
   const base = "C:/xampp/htdocs/aplikasi-antrian-berbasis-web-master/";
   const root = {
     guest: process.env.GUEST_PHOTO_DIR || base + "sabuta/upload",
-    partner: process.env.PARTNER_PHOTO_DIR || base + "sakumit/upload",
+    partner: process.env.SUMPING_PARTNER_PHOTO_DIR || ".data/mitra",
     complaint: process.env.COMPLAINT_PHOTO_DIR || ".data/pengaduan",
   }[visit.kind];
   let bytes: Buffer;
@@ -112,9 +126,74 @@ async function savePhoto(visit: Visit) {
   await writeFile(file, bytes, { flag: "wx" });
   return { filename, file };
 }
-export async function issueTicket(visit: Visit): Promise<Receipt> {
+async function savePartnerVisit(
+  visit: Extract<Visit, { kind: "partner" }>,
+): Promise<VisitRegistration> {
+  const photo = await savePhoto(visit);
+  try {
+    const created = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: partnerVisitRecords.id })
+        .from(partnerVisitRecords)
+        .where(eq(partnerVisitRecords.requestKey, visit.requestKey))
+        .for("update");
+      if (existing) return false;
+
+      const [service] = await tx
+        .select()
+        .from(services)
+        .where(eq(services.id, visit.serviceId))
+        .for("update");
+      if (!service?.active || service.kind !== visit.kind)
+        throw new HttpError(
+          409,
+          "Layanan berubah. Kembali dan pilih layanan yang tersedia.",
+        );
+      if (!visit.otherPurpose && !service.purposes.includes(visit.purpose))
+        throw new HttpError(
+          409,
+          "Pilihan keperluan berubah. Silakan pilih kembali.",
+        );
+
+      const [partner] = await tx
+        .select({ id: partners.id, name: partners.name })
+        .from(partners)
+        .where(eq(partners.nik, visit.nik))
+        .limit(1);
+      if (!partner)
+        throw new HttpError(422, "NIK belum terdaftar sebagai mitra.");
+
+      await tx.insert(partnerVisitRecords).values({
+        requestKey: visit.requestKey,
+        partnerId: partner.id,
+        name: partner.name,
+        serviceName: service.name,
+        purpose: visit.purpose,
+        photo: photo.filename,
+        createdAt: wibNow(),
+      });
+      return true;
+    });
+    if (!created) await unlink(photo.file);
+    return { queued: false };
+  } catch (error) {
+    const [existing] = await db
+      .select({ id: partnerVisitRecords.id })
+      .from(partnerVisitRecords)
+      .where(eq(partnerVisitRecords.requestKey, visit.requestKey))
+      .limit(1)
+      .catch(() => []);
+    await unlink(photo.file).catch(() => {});
+    if (existing) return { queued: false };
+    throw error;
+  }
+}
+
+export async function registerVisit(visit: Visit): Promise<VisitRegistration> {
   const prior = await lookupReceipt(visit.requestKey);
-  if (prior[0]) return prior[0];
+  if (prior[0]) return { ...prior[0], queued: true };
+  // Mitra hanya mencatat kunjungan dan tidak mengunci atau menambah nomor harian.
+  if (visit.kind === "partner") return savePartnerVisit(visit);
   const photo = await savePhoto(visit);
   let used = false;
   try {
@@ -129,7 +208,7 @@ export async function issueTicket(visit: Visit): Promise<Receipt> {
         .leftJoin(officers, eq(tickets.officerId, officers.id))
         .where(eq(tickets.requestKey, visit.requestKey))
         .for("update");
-      if (existing) return existing;
+      if (existing) return { ...existing, queued: true };
       const [service] = await tx
         .select()
         .from(services)
@@ -147,22 +226,7 @@ export async function issueTicket(visit: Visit): Promise<Receipt> {
         );
       let name: string;
       let visitId: number;
-      if (visit.kind === "partner") {
-        const [p] = await tx
-          .select({ id: partners.id, name: partners.name })
-          .from(partners)
-          .where(eq(partners.nik, visit.nik))
-          .limit(1);
-        if (!p) throw new HttpError(422, "NIK belum terdaftar sebagai mitra.");
-        name = p.name;
-        const [record] = await tx.insert(partnerVisits).values({
-          partnerId: p.id,
-          date: now,
-          purpose: visit.purpose,
-          photo: photo.filename,
-        });
-        visitId = record.insertId;
-      } else if (visit.kind === "guest") {
+      if (visit.kind === "guest") {
         name = visit.name;
         const [record] = await tx.insert(guests).values({
           name,
@@ -187,10 +251,19 @@ export async function issueTicket(visit: Visit): Promise<Receipt> {
         visitId = record.insertId;
       }
       // Simpan penugasan saat tiket terbit agar cetakan dan monitor menampilkan petugas yang sama.
-      const [assigned] = await tx.select({ id: officers.id, name: officers.name })
-        .from(assignments).innerJoin(officers, eq(assignments.officerId, officers.id))
-        .where(and(eq(assignments.serviceId, service.id),
-          eq(assignments.purpose, visit.otherPurpose ? "Lainnya" : visit.purpose)));
+      const [assigned] = await tx
+        .select({ id: officers.id, name: officers.name })
+        .from(assignments)
+        .innerJoin(officers, eq(assignments.officerId, officers.id))
+        .where(
+          and(
+            eq(assignments.serviceId, service.id),
+            eq(
+              assignments.purpose,
+              visit.otherPurpose ? "Lainnya" : visit.purpose,
+            ),
+          ),
+        );
       const receipt = {
         officerName: assigned?.name ?? null,
         number: counter.lastNumber + 1,
@@ -216,7 +289,7 @@ export async function issueTicket(visit: Visit): Promise<Receipt> {
         purpose: visit.purpose,
       });
       used = true;
-      return receipt;
+      return { ...receipt, queued: true };
     });
     if (!used) await unlink(photo.file);
     return result;
@@ -224,7 +297,7 @@ export async function issueTicket(visit: Visit): Promise<Receipt> {
     // A disconnected client can retry after the database committed.
     if (used) {
       const [committed] = await lookupReceipt(visit.requestKey);
-      if (committed) return committed;
+      if (committed) return { ...committed, queued: true };
     }
     await unlink(photo.file).catch(() => {});
     throw error;
@@ -240,7 +313,9 @@ function recentCalls(day: string, limit: number) {
       status: tickets.status,
       order: tickets.callOrder,
       officerName: officers.name,
-      photoId: sql<number | null>`CASE WHEN ${officers.portrait} IS NULL THEN NULL ELSE ${officers.id} END`,
+      photoId: sql<
+        number | null
+      >`CASE WHEN ${officers.portrait} IS NULL THEN NULL ELSE ${officers.id} END`,
     })
     .from(tickets)
     .leftJoin(officers, eq(tickets.officerId, officers.id))
@@ -372,9 +447,19 @@ export async function changeQueue(input: z.output<typeof actionInput>) {
       if (!next || next.id !== ticketId) throw conflict();
       if (active) await closeService(tx, active, "done", stamp);
     } else {
-      if (!active || active.id !== ticketId) throw conflict();
-      if (action === "skip") {
-        await closeService(tx, active, "skipped", stamp);
+      if (
+        !active ||
+        active.id !== ticketId ||
+        active.id !== (input.currentId ?? null)
+      )
+        throw conflict();
+      if (action === "skip" || action === "finish") {
+        await closeService(
+          tx,
+          active,
+          action === "finish" ? "done" : "skipped",
+          stamp,
+        );
         return { ok: true };
       }
     }

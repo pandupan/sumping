@@ -36,6 +36,13 @@
       "when": 1796888746472,
       "tag": "0004_status_cetak_tiket",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1797813017686,
+      "tag": "0005_partner_visit_and_queue_finish",
+      "breakpoints": true
     }
   ]
 }

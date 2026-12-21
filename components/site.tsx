@@ -231,13 +231,6 @@ export function Footer() {
           height={34}
         />
       </div>
-      <p className="site-credit">
-        Made with love by{" "}
-        <a href="https://pandupangestu.my.id" target="_blank" rel="noreferrer">
-          Pandu
-        </a>{" "}
-        from House Targaryen
-      </p>
     </footer>
   );
 }

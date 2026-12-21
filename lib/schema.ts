@@ -77,11 +77,34 @@ export const officers = mysqlTable("officer", {
   name: varchar("name", { length: 100 }).notNull(),
   portrait: mediumtext("portrait"),
 });
-export const assignments = mysqlTable("officer_assignment", {
-  serviceId: int("service_id").notNull().references(() => services.id),
-  purpose: varchar("purpose", { length: 50 }).notNull(),
-  officerId: int("officer_id").notNull().references(() => officers.id),
-}, (t) => [primaryKey({ columns: [t.serviceId, t.purpose] })]);
+export const assignments = mysqlTable(
+  "officer_assignment",
+  {
+    serviceId: int("service_id")
+      .notNull()
+      .references(() => services.id),
+    purpose: varchar("purpose", { length: 50 }).notNull(),
+    officerId: int("officer_id")
+      .notNull()
+      .references(() => officers.id),
+  },
+  (t) => [primaryKey({ columns: [t.serviceId, t.purpose] })],
+);
+
+export const partnerVisits = mysqlTable(
+  "partner_visit",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    requestKey: varchar("request_key", { length: 36 }).notNull().unique(),
+    partnerId: int("partner_id").notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    serviceName: varchar("service_name", { length: 80 }).notNull(),
+    purpose: varchar("purpose", { length: 50 }).notNull(),
+    photo: varchar("photo", { length: 50 }).notNull(),
+    createdAt: datetime("created_at", { mode: "string" }).notNull(),
+  },
+  (t) => [index("partner_visit_created_at").on(t.createdAt)],
+);
 
 export const days = mysqlTable("queue_day", {
   day: date("day", { mode: "string" }).primaryKey(),
@@ -92,7 +115,9 @@ export const tickets = mysqlTable(
   "ticket",
   {
     id: int("id").autoincrement().primaryKey(),
-    printState: mysqlEnum("print_state", ["ready", "claimed", "submitted"]).default("ready").notNull(),
+    printState: mysqlEnum("print_state", ["ready", "claimed", "submitted"])
+      .default("ready")
+      .notNull(),
     requestKey: varchar("request_key", { length: 36 }).notNull().unique(),
     day: date("day", { mode: "string" }).notNull(),
     number: int("number").notNull(),

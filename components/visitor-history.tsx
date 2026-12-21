@@ -127,14 +127,18 @@ export function VisitorHistory({ kind }: { kind: "guest" | "partner" }) {
             </TableHeader>
             <TableBody>
               {data.rows.map((r) => (
-                <TableRow key={r.id}>
+                <TableRow key={(r.source ?? kind) + "/" + r.id}>
                   <TableCell>
                     <span className="history-person">
                       <Portrait
                         name={r.name || ""}
                         url={
                           r.photo
-                            ? "/api/history/photo?kind=" + kind + "&id=" + r.id
+                            ? "/api/history/photo?kind=" +
+                              kind +
+                              "&id=" +
+                              r.id +
+                              (r.source ? "&source=" + r.source : "")
                             : undefined
                         }
                       />

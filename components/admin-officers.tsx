@@ -144,8 +144,11 @@ export function OfficersView() {
   });
   const [selected, setSelected] = useState<number>();
   const [editing, setEditing] = useState<string | null>(null);
+  const queueServices = services.data?.filter(
+    (item) => item.kind !== "partner",
+  );
   const service =
-    services.data?.find((s) => s.id === selected) ?? services.data?.[0];
+    queueServices?.find((s) => s.id === selected) ?? queueServices?.[0];
   const assignments = officers.data?.filter(
     (item) => item.serviceId === service?.id,
   );
@@ -173,7 +176,9 @@ export function OfficersView() {
       {(services.isPending || officers.isPending) && (
         <p role="status">Memuat penugasan…</p>
       )}
-      {services.data?.length === 0 && <p>Tambahkan layanan terlebih dahulu.</p>}
+      {queueServices?.length === 0 && (
+        <p>Belum ada layanan Buku Tamu atau Pengaduan yang aktif.</p>
+      )}
       {service && officers.data && (
         <>
           <label className="field">
@@ -185,7 +190,7 @@ export function OfficersView() {
                 setEditing(null);
               }}
             >
-              {services.data?.map((s) => (
+              {queueServices?.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>

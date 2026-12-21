@@ -7,7 +7,7 @@ import { renderTicket, encodeTicket } from "../scripts/ticket-layout.mjs";
 const ticket = await json(process.stdin);
 const folder = process.env.SUMPING_QA_PRINT_DIR;
 const marker = path.join(folder, "failed-once");
-if (ticket.code === "A-002" && !existsSync(marker)) {
+if (ticket.code === "A-001" && !existsSync(marker)) {
   await writeFile(marker, "");
   throw new Error("Printer uji terputus");
 }
