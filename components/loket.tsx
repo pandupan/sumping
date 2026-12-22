@@ -18,6 +18,7 @@ import { CameraField } from "./camera";
 import { VisitorHistory } from "./visitor-history";
 import { Clock, Footer, Header, Notice } from "./site";
 import { request, requestKey } from "@/lib/client";
+import { printLocalTicket } from "@/lib/local-printer";
 import {
   code,
   institutions,
@@ -343,10 +344,7 @@ function TicketResult({
   done: () => void;
 }) {
   const print = useMutation({
-    mutationFn: () =>
-      request<{ submitted: boolean }>("/api/visits/print", {
-        requestKey: data.requestKey,
-      }),
+    mutationFn: () => printLocalTicket(data.requestKey),
   });
   const submitted = data.queued && (data.submitted || print.data?.submitted);
   if (!data.queued) {
@@ -368,7 +366,7 @@ function TicketResult({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) done();
+        if (!open && !print.isPending) done();
       }}
     >
       <DialogContent className="ticket-dialog">
@@ -423,17 +421,12 @@ function TicketResult({
           </p>
         </section>
         {print.error ? (
-          <Notice>
-            {print.error.message}. Periksa printer dan kertas, lalu coba Print
-            lagi.
-          </Notice>
+          <Notice>{print.error.message}</Notice>
         ) : (
           <p className="ticket-print-status" role="status">
             {submitted
               ? "Tiket sudah dikirim. Tekan Print lagi jika memerlukan salinan kedua."
-              : print.data?.submitted === false
-                ? "Printer belum menerima tiket. Periksa printer dan kertas, lalu tekan Print lagi."
-                : "Tiket siap dicetak."}
+              : "Tiket siap dicetak."}
           </p>
         )}
         <div className="ticket-dialog-actions">

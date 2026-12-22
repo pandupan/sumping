@@ -40,7 +40,7 @@ import {
 import { HttpError } from "./http";
 import type { z } from "zod";
 
-export const receiptFields = {
+const receiptFields = {
   number: tickets.number,
   day: tickets.day,
   createdAt: tickets.createdAt,
@@ -55,7 +55,7 @@ const queueFields = {
   purpose: tickets.purpose,
   calledAt: tickets.calledAt,
 };
-const lookupReceipt = (key: string) =>
+export const lookupReceipt = (key: string) =>
   db
     .select(receiptFields)
     .from(tickets)

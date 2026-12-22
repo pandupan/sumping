@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "printer:loket": "node --env-file=.env scripts/loket-printer.mjs",
     "lint": "eslint",
     "db:setup": "tsx scripts/setup.ts",
     "typecheck": "tsc --noEmit",

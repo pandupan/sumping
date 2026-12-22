@@ -24,7 +24,8 @@ export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
   baseURL: {
     allowedHosts,
-    protocol: "auto",
+    // Better Auth memakai cookie Secure di produksi saat protokolnya "auto".
+    protocol: configuredUrl?.protocol === "https:" ? "https" : "http",
     fallback: process.env.BETTER_AUTH_URL || "http://localhost:3000",
   },
   database: drizzleAdapter(db, {

@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { copyFile, mkdtemp, mkdir, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { chromium, expect } from "@playwright/test";
 import mysql from "mysql2/promise";
+import { createPrinterBridge } from "../scripts/loket-printer.mjs";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 const url = new URL(
@@ -20,7 +21,11 @@ const tag = "sumping_qa_" + randomBytes(6).toString("hex"),
   app = tag + "_app",
   legacy = tag + "_legacy";
 const created = [],
-  folder = await mkdtemp(path.join(os.tmpdir(), "sumping-flow-"));
+  folder = await mkdtemp(path.join(os.tmpdir(), "sumping-flow-")),
+  printers = [],
+  printed = [[], []];
+const { promise: firstPrintMayFinish, resolve: finishFirstPrint } =
+  Promise.withResolvers();
 let server,
   browser,
   logs = "";
@@ -28,9 +33,9 @@ const quote = (name) => sql.escapeId(name);
 async function query(statement, args = []) {
   return (await sql.execute(statement, args))[0];
 }
-async function unusedPort() {
+async function unusedPort(host) {
   const listener = createServer();
-  await new Promise((r) => listener.listen(0, "127.0.0.1", r));
+  await new Promise((r) => listener.listen(0, host, r));
   const port = listener.address().port;
   await new Promise((r) => listener.close(r));
   return port;
@@ -81,8 +86,6 @@ try {
   const env = {
     ...process.env,
     SUMPING_ADMIN_PASSWORD: "admin",
-    SUMPING_QA_PRINT_DIR: folder,
-    SUMPING_PRINTER_NAME: "Xprinter XP-58",
     DATABASE_URL: isolated.href,
     LEGACY_DATABASE: legacy,
     GUEST_PHOTO_DIR: path.join(folder, "guest"),
@@ -106,19 +109,18 @@ try {
       ".ticket(request_key,day,number,service_id,service_name,kind,name,purpose,created_at) VALUES (?, '2001-01-01',87,1,'Arsip','guest','Data simulasi','Arsip','2001-01-01 08:00:00')",
     [randomUUID()],
   );
-  const port = await unusedPort(),
-    origin = "http://127.0.0.1:" + port;
+  const serverHost = process.env.SUMPING_QA_HOST || "127.0.0.1";
+  const port = await unusedPort(serverHost),
+    origin = `http://${serverHost}:${port}`;
   server = spawn(
     process.execPath,
     [
-      "--import",
-      "./tests/capture-printer.mjs",
       "node_modules/next/dist/bin/next",
       "start",
       "-p",
       String(port),
       "-H",
-      "127.0.0.1",
+      serverHost,
     ],
     { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
   );
@@ -140,6 +142,22 @@ try {
   }
   assert.ok(ready, "Server uji gagal dimulai");
   assert.equal((await fetch(origin + "/api/admin/queue")).status, 401);
+  let disconnected = true;
+  for (const [index, jobs] of printed.entries()) {
+    const printer = createPrinterBridge(origin, async (number, bytes) => {
+      if (index === 0 && disconnected) {
+        disconnected = false;
+        await firstPrintMayFinish;
+        throw new Error("Printer uji terputus");
+      }
+      assert.deepEqual([...bytes.subarray(0, 2)], [27, 64]);
+      jobs.push(number);
+      writeFileSync(path.join(folder, number + ".bin"), bytes);
+      return jobs.length;
+    });
+    printers.push(printer);
+    await new Promise((resolve) => printer.listen(0, "127.0.0.1", resolve));
+  }
   browser = await chromium.launch({
     channel: "msedge",
     headless: true,
@@ -147,13 +165,18 @@ try {
       "--use-fake-device-for-media-stream",
       "--use-fake-ui-for-media-stream",
       "--autoplay-policy=no-user-gesture-required",
+      ...(serverHost === "127.0.0.1" ? [] : [
+        `--unsafely-treat-insecure-origin-as-secure=${origin}`,
+      ]),
     ],
   });
   const opts = {
     baseURL: origin,
     colorScheme: "dark",
     viewport: { width: 1440, height: 960 },
-    permissions: ["camera"],
+    permissions: serverHost === "127.0.0.1"
+      ? ["camera"]
+      : ["camera", "local-network-access"],
   };
   const [ctx1, ctx2, adminCtx, monitorCtx] = await Promise.all(
     [1, 2, 3, 4].map(() => browser.newContext(opts)),
@@ -167,12 +190,17 @@ try {
       errors.push(e.message);
       console.error("Kesalahan halaman:", e.message);
     });
-  for (const ctx of [ctx1, ctx2])
-    await ctx.addInitScript(() => {
+  for (const [index, ctx] of [ctx1, ctx2].entries()) {
+    const printerUrl = `http://127.0.0.1:${printers[index].address().port}/print`;
+    await ctx.addInitScript((printerUrl) => {
+      const fetchPage = window.fetch.bind(window);
+      window.fetch = (input, init) =>
+        fetchPage(input === "http://127.0.0.1:17380/print" ? printerUrl : input, init);
       window.print = () => {
         window.qaPrinted = (window.qaPrinted || 0) + 1;
       };
-    });
+    }, printerUrl);
+  }
   await monitor.route("https://www.youtube.com/iframe_api", (route) =>
     route.fulfill({
       contentType: "application/javascript",
@@ -195,7 +223,7 @@ try {
   ).toBeVisible();
   const background = (page, selector) =>
     page
-      .locator(selector)
+      .locator(selector).filter({ visible: true })
       .evaluate((el) => getComputedStyle(el).backgroundColor);
   const themeButton = (page) =>
     page.getByRole("button", { name: "Ganti tema terang atau gelap" });
@@ -269,6 +297,14 @@ try {
     200,
     "Login gagal: " +
       (authResult.status() === 200 ? "" : await authResult.text()),
+  );
+  const sessionHeader = (await authResult.headerValues("set-cookie")).find(
+    (header) => /better-auth\.session_token=/.test(header),
+  );
+  assert.ok(sessionHeader, "Respons login tidak membawa cookie sesi.");
+  assert.ok(
+    (await adminCtx.cookies()).some((cookie) => cookie.name.endsWith(".session_token")),
+    "Cookie sesi ditolak browser. Secure=" + /;\s*Secure(?:;|$)/i.test(sessionHeader),
   );
   await expect(
     admin.getByRole("heading", { name: "Panggil antrean", exact: true }),
@@ -410,11 +446,16 @@ try {
   await expect(guest.locator(".ticket-preview strong")).toHaveText("A-001");
   await expect(guest.locator(".ticket-dialog-actions button")).toHaveCount(2);
   await guest.getByRole("button", { name: "Print", exact: true }).click();
-  await expect(guest.getByRole("status")).toContainText(
-    "Printer belum menerima",
-  );
+  await expect.poll(() => disconnected).toBe(false);
+  await guest.keyboard.press("Escape");
+  await expect(guest.getByRole("dialog")).toBeVisible();
+  finishFirstPrint();
+  await expect(guest.getByRole("alert")).toContainText("Printer uji terputus");
   await guest.getByRole("button", { name: "Print", exact: true }).click();
   await expect(guest.getByRole("status")).toContainText("Tiket sudah dikirim");
+  await guest.getByRole("button", { name: "Print lagi", exact: true }).click();
+  await expect(guest.getByRole("status")).toContainText("Tiket sudah dikirim");
+  assert.deepEqual(printed, [["A-001", "A-001"], []]);
   await guest.getByRole("button", { name: "Selesai" }).click();
   await expect(guest.getByRole("heading", { name: "Buku Tamu" })).toBeVisible();
   assert.equal(await guest.evaluate(() => window.qaPrinted ?? 0), 0);
@@ -567,17 +608,23 @@ try {
   );
   await expect(monitor.locator(".call-number")).toHaveText("A-001");
   assert.equal((await queueNow()).current, null);
-  const complaint = await ctx1.request.post("/api/visits", {
-    data: {
-      ...payload,
-      requestKey: randomUUID(),
-      kind: "complaint",
-      serviceId: 3,
-      purpose: "Pelayanan",
-      detail: "Pengaduan simulasi untuk uji alur.",
-    },
-  });
-  assert.equal((await complaint.json()).number, 2);
+  await partner.goto("/loket");
+  await partner.getByRole("button", { name: /Pengaduan/ }).click();
+  await partner.getByLabel("Nama lengkap").fill("Pengadu Simulasi");
+  await partner.getByLabel("Nomor handphone / WhatsApp").fill("080000000003");
+  await partner.getByLabel("Kategori pengaduan").selectOption("Pelayanan");
+  await partner.getByLabel("Uraian pengaduan").fill("Pengaduan simulasi untuk uji alur.");
+  await partner.getByRole("button", { name: "Buka kamera" }).click();
+  await partner.waitForFunction(() => document.querySelector("video")?.videoWidth > 0);
+  await partner.getByRole("button", { name: "Ambil foto" }).click();
+  await expect(partner.getByText("Foto siap digunakan")).toBeVisible();
+  await partner.getByRole("button", { name: "Simpan dan cetak nomor" }).click();
+  await expect(partner.locator(".ticket-preview strong")).toHaveText("A-002");
+  await partner.getByRole("button", { name: "Print", exact: true }).click();
+  await expect(partner.getByRole("status")).toContainText("Tiket sudah dikirim");
+  assert.equal(await partner.evaluate(() => window.qaPrinted ?? 0), 0);
+  assert.deepEqual(printed, [["A-001", "A-001"], ["A-002"]]);
+  await partner.getByRole("button", { name: "Selesai" }).click();
   await admin
     .getByRole("link", { name: "Panggil antrean", exact: true })
     .click();
@@ -763,7 +810,13 @@ try {
   console.error(logs);
   throw error;
 } finally {
+  finishFirstPrint();
   await browser?.close();
+  await Promise.all(
+    printers.filter((printer) => printer.listening).map(
+      (printer) => new Promise((resolve) => printer.close(resolve)),
+    ),
+  );
   if (server && server.exitCode === null) {
     const closed = new Promise((r) => server.once("close", r));
     server.kill();
